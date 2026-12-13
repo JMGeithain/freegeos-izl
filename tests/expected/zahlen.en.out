@@ -1,0 +1,21 @@
+[status] geladen: 7 Objekte
+> tree
+Fenster:
+  label l1 "1234.5"
+  label l2 "Preis: 1234.5 EUR"
+  label l3 "1,234.50"
+  label l4 "1234.50"
+  value v1 "2.5"
+  text t1 ""
+Menü:
+  menu_item rechnen ""
+> type t1 3,5
+> type v1 7,25
+> click rechnen
+[fehler] Line 22: Evaluation error: gen err
+> var b
+b = 70
+> var c
+c = 725
+> var e
+e = 0

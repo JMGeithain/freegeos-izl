@@ -1,0 +1,54 @@
+# Dateien: open/put/get/seek, Bytefelder, copy/rename/delete, error_code
+variables;
+zeile = "";
+z1 = "";
+z2 = "";
+zahl = 0;
+w = 0;
+puffer[4] = $0;
+n = 0;
+end;
+
+file f; end;
+menu_item schreiben; end;
+menu_item lesen; end;
+menu_item verwalten; end;
+
+function schreiben;
+open f, "test.dat";
+put f, "erste Zeile";
+put f, 13, 1;
+put f, 10, 1;
+put f, "zweite";
+put f, 13, 1;
+put f, 10, 1;
+put f, 3.25;
+puffer[0] = 65; puffer[1] = 66; puffer[2] = 67; puffer[3] = 0;
+put f, puffer, 3;
+close f;
+end;
+
+function lesen;
+open f, "test.dat";
+get f, z1;
+n = bytesread;
+get f, z2;
+get f, w;
+puffer[0] = 0;
+get f, puffer;
+n = bytesread;
+seek_start f, 6;
+get f, zeile, 5;
+seek_end f, 3;
+get f, zahl, 1;
+close f;
+end;
+
+function verwalten;
+copy "test.dat", "kopie.dat";
+n = error_code;
+rename "kopie.dat", "neu.dat";
+delete "neu.dat";
+delete "gibtesnicht.dat";
+zahl = error_code;
+end;

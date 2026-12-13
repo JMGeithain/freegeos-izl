@@ -1,0 +1,1392 @@
+/*
+ * IZL 3 - Laden der Programme und Ausfuehren der Funktionen
+ *
+ * Ein IZL-Programm besteht aus drei Arten von Abschnitten:
+ *   variables; ... end;            Variablen
+ *   <objekttyp> name {,eltern}; ... end;   Objekte
+ *   function name; ... end;        Funktionen (Ereignisbehandlung)
+ * Jede Anweisung endet mit ";", Kommentare beginnen mit "#".
+ *
+ * Copyright 2026 Johannes Moeller, Apache License 2.0
+ */
+#include <string.h>
+#include <math.h>
+#include "izl_int.h"
+
+#define DE (ip->loc.german)
+
+static const char *objkw[] = { "", "frame", "button", "label", "text", "value",
+                               "menu_item", "graphic", "file", "filesel", 0 };
+static const char *colornames[] = { "black", "blue", "green", "cyan", "red",
+    "violet", "brown", "light_gray", "dark_gray", "light_blue", "light_green",
+    "light_cyan", "light_red", "light_violet", "yellow", "white", 0 };
+static const char *soundnames[] = { "error", "warning", "notify", "no_input",
+                                    "key_click", "alarm", 0 };
+
+static int kw_index(const char **tab, const char *w)
+{
+    int i;
+    for (i = 0; tab[i]; i++) if (!izl_stricmp(tab[i], w)) return i;
+    return -1;
+}
+
+/* Farbe aus Text (Name oder Zahl 0..15); unbekannt -> schwarz */
+static int color_of(IzlInterp *ip, IzlValue *v)
+{
+    char s[64];
+    int c;
+    double d;
+    if (v->type == IZL_T_NUM) { c = (int)v->num; return c >= 0 && c < 16 ? c : 0; }
+    izl_tostr(ip, v, s, sizeof s);
+    c = kw_index(colornames, s);
+    if (c >= 0) return c;
+    if (!izl_stricmp(s, "grey") || !izl_stricmp(s, "gray")) return 7;
+    if (!izl_stricmp(s, "light_grey")) return 7;
+    if (!izl_stricmp(s, "dark_grey")) return 8;
+    if (izl_str_to_num(s, &d, 0)) return ((int)d) & 15;
+    return 0;
+}
+
+/* ===================================================================== */
+/*  Symbole                                                              */
+/* ===================================================================== */
+
+static int new_sym(IzlInterp *ip, const char *name, int kind)
+{
+    Sym *s;
+    if (ip->nsyms >= IZL_MAX_SYMS) {
+        izl_err(ip, DE ? "Zu viele Namen" : "Too many variables", 0, 0);
+        return -1;
+    }
+    s = &ip->syms[ip->nsyms];
+    memset(s, 0, sizeof *s);
+    izl_strlcpy(s->name, name, sizeof s->name);
+    s->kind = kind;
+    s->fstart = -1;
+    return ip->nsyms++;
+}
+
+static int func_sym(IzlInterp *ip, const char *name)
+{
+    int s = izl_sym_find_kind(ip, name, S_FUNC);
+    if (s < 0) s = new_sym(ip, name, S_FUNC);
+    return s;
+}
+
+/* ===================================================================== */
+/*  Hilfen zum Lesen                                                     */
+/* ===================================================================== */
+
+static int at_end(IzlInterp *ip) { izl_skip_ws(ip); return *ip->p == 0; }
+
+static int expect(IzlInterp *ip, char c)
+{
+    izl_skip_ws(ip);
+    if (*ip->p == c) { ip->p++; return 1; }
+    if (c == ';')
+        izl_err(ip, DE ? "\";\" fehlt am Ende der Anweisung" : "Statement ended improperly.", 0, 0);
+    else if (c == ',')
+        izl_err(ip, DE ? "Komma fehlt." : "Missing comma.", 0, 0);
+    else {
+        char t[2]; t[0] = c; t[1] = 0;
+        izl_err(ip, DE ? "\"%s\" erwartet" : "\"%s\" expected", t, 0);
+    }
+    return 0;
+}
+
+static int peek(IzlInterp *ip, char c) { izl_skip_ws(ip); return *ip->p == c; }
+
+/* konstanten Ausdruck beim Laden auswerten */
+static int load_eval(IzlInterp *ip, IzlValue *v)
+{
+    int n = izl_parse_expr(ip);
+    if (n < 0) return 0;
+    izl_eval(ip, n, v);
+    if (v->type == IZL_T_ERR) {
+        izl_err(ip, DE ? "Fehler beim Auswerten des Ausdrucks" : "Error in expression eval", 0, 0);
+        return 0;
+    }
+    return !ip->haserr;
+}
+
+static int load_int(IzlInterp *ip, int *out)
+{
+    IzlValue v;
+    double d;
+    memset(&v, 0, sizeof v);
+    if (!load_eval(ip, &v)) { izl_value_free(&v); return 0; }
+    if (!izl_tonum(ip, &v, &d)) {
+        izl_value_free(&v);
+        izl_err(ip, DE ? "Zahl erwartet" : "Type mismatch", 0, 0);
+        return 0;
+    }
+    izl_value_free(&v);
+    *out = (int)floor(d + 0.5);
+    return 1;
+}
+
+static void stmt_init(Stmt *st)
+{
+    memset(st, 0, sizeof *st);
+    st->sym = st->idx = st->e1 = st->e2 = st->e3 = st->jump = -1;
+}
+
+static int new_stmt(IzlInterp *ip, int kind)
+{
+    Stmt *st;
+    if (ip->nstmts >= IZL_MAX_STMTS) {
+        izl_err(ip, DE ? "Programm zu gro\247" : "Error on stmt alloc", 0, 0);
+        return -1;
+    }
+    st = &ip->stmts[ip->nstmts];
+    stmt_init(st);
+    st->kind = (unsigned char)kind;
+    st->line = (short)ip->line;
+    return ip->nstmts++;
+}
+
+/* ===================================================================== */
+/*  variables-Abschnitt                                                  */
+/* ===================================================================== */
+
+static int var_definition(IzlInterp *ip, const char *name)
+{
+    int s = izl_sym_find(ip, name), i, cnt;
+    Sym *sy;
+    if (peek(ip, '[')) {
+        IzlValue v;
+        ip->p++;
+        if (!load_int(ip, &cnt)) return 0;
+        if (!expect(ip, ']')) return 0;
+        if (cnt < 1 || cnt > 16000) {
+            izl_err(ip, DE ? "Ung\237ltige Feldgr\232\247e" : "Invalid array size expr", 0, 0);
+            return 0;
+        }
+        if (s >= 0) { izl_err(ip, DE ? "%s ist schon definiert" : "%s already defined", name, 0); return 0; }
+        s = new_sym(ip, name, S_ARR);
+        if (s < 0) return 0;
+        sy = &ip->syms[s];
+        sy->count = cnt;
+        sy->vtype = IZL_T_NUM;
+        memset(&v, 0, sizeof v);
+        if (peek(ip, '=')) {
+            int k = 0;
+            ip->p++;
+            if (peek(ip, '$')) { ip->p++; sy->isbyte = 1; }
+            if (sy->isbyte) sy->bytes = (unsigned char *)izl_alloc((unsigned)cnt);
+            else sy->arr = (IzlValue *)izl_alloc(sizeof(IzlValue) * (unsigned)cnt);
+            if (!sy->bytes && !sy->arr) { izl_err(ip, "Out of memory", 0, 0); return 0; }
+            for (;;) {
+                if (!load_eval(ip, &v)) { izl_value_free(&v); return 0; }
+                if (k < cnt) {
+                    if (sy->isbyte) { double d = 0; izl_tonum(ip, &v, &d); sy->bytes[k] = (unsigned char)((long)d & 255); }
+                    else { izl_vcopy(&sy->arr[k], &v); if (v.type == IZL_T_STR) sy->vtype = IZL_T_STR; }
+                }
+                k++;
+                if (!peek(ip, ',')) break;
+                ip->p++;
+            }
+            /* letzten Wert in die restlichen Zellen */
+            for (i = k; i < cnt; i++) {
+                if (sy->isbyte) sy->bytes[i] = sy->bytes[k - 1];
+                else izl_vcopy(&sy->arr[i], &v);
+            }
+            izl_value_free(&v);
+        } else {
+            sy->arr = (IzlValue *)izl_alloc(sizeof(IzlValue) * (unsigned)cnt);
+            if (!sy->arr) { izl_err(ip, "Out of memory", 0, 0); return 0; }
+        }
+        return expect(ip, ';');
+    }
+    if (!expect(ip, '=')) return 0;
+    if (s < 0) { s = new_sym(ip, name, S_VAR); if (s < 0) return 0; }
+    else if (ip->syms[s].kind != S_VAR) {
+        izl_err(ip, DE ? "%s ist ein Feld" : "Object %s must be referenced as array.", name, 0);
+        return 0;
+    }
+    sy = &ip->syms[s];
+    if (!load_eval(ip, &sy->val)) return 0;
+    sy->vtype = sy->val.type;
+    return expect(ip, ';');
+}
+
+/* ===================================================================== */
+/*  Objekte                                                              */
+/* ===================================================================== */
+
+/* Objektverweis "name", "name[ausdruck]" oder "invoker" lesen */
+static int read_objref(IzlInterp *ip, short *sym, short *idx)
+{
+    char name[IZL_MAX_NAME + 1];
+    int s;
+    if (!izl_read_name(ip, name)) {
+        izl_err(ip, DE ? "Objektname erwartet" : "Bad object identifier.", 0, 0);
+        return 0;
+    }
+    *idx = -1;
+    if (!izl_stricmp(name, "invoker")) { *sym = REF_INVOKER; return 1; }
+    s = izl_sym_find_kind(ip, name, S_OBJ);
+    if (s < 0) {
+        izl_err(ip, DE ? "Objekt %s nicht gefunden." : "Referenced object %s not found.", name, 0);
+        return 0;
+    }
+    *sym = (short)s;
+    if (peek(ip, '[')) {
+        int e;
+        ip->p++;
+        e = izl_parse_expr(ip);
+        if (e < 0 || !expect(ip, ']')) return 0;
+        if (!ip->syms[s].count) {
+            izl_err(ip, DE ? "Objekt %s ist kein Feld." : "Object %s cannot be referenced as array.", name, 0);
+            return 0;
+        }
+        *idx = (short)e;
+    } else if (ip->syms[s].count) {
+        izl_err(ip, DE ? "Objekt %s braucht einen Index." : "Object %s must be referenced as array.", name, 0);
+        return 0;
+    }
+    return 1;
+}
+
+static int obj_definition(IzlInterp *ip, int type)
+{
+    char name[IZL_MAX_NAME + 1];
+    int s, cnt = 0, parent = -1, i;
+    if (!izl_read_name(ip, name)) {
+        izl_err(ip, DE ? "Objektname erwartet" : "Bad object identifier.", 0, 0);
+        return 0;
+    }
+    /* IZL 2.0 erlaubte doppelte Namen (z.B. mehrere "filler"-Labels);
+       Verweise treffen dann das zuerst definierte Objekt. */
+    if (peek(ip, '[')) {
+        ip->p++;
+        if (!load_int(ip, &cnt) || !expect(ip, ']')) return 0;
+        if (cnt < 1) { izl_err(ip, DE ? "Fehler im Feldausdruck" : "Error in object array expr", 0, 0); return 0; }
+    }
+    if (peek(ip, ',')) {
+        char pn[IZL_MAX_NAME + 1];
+        int ps, pi = 0;
+        ip->p++;
+        if (!izl_read_name(ip, pn)) { izl_err(ip, DE ? "Elternobjekt erwartet" : "Bad object identifier.", 0, 0); return 0; }
+        ps = izl_sym_find_kind(ip, pn, S_OBJ);
+        if (ps < 0) {
+            izl_err(ip, DE ? "Elternobjekt %s nicht gefunden." : "Parent object identifier %s not found.", pn, 0);
+            return 0;
+        }
+        if (peek(ip, '[')) {
+            ip->p++;
+            if (!load_int(ip, &pi) || !expect(ip, ']')) return 0;
+            if (pi < 0 || pi >= (ip->syms[ps].count ? ip->syms[ps].count : 1)) {
+                izl_err(ip, DE ? "Index des Elternobjekts au\247erhalb" : "Parent object array index out of range", 0, 0);
+                return 0;
+            }
+        }
+        parent = ip->syms[ps].first + pi;
+    }
+    if (!expect(ip, ';')) return 0;
+    s = new_sym(ip, name, S_OBJ);
+    if (s < 0) return 0;
+    ip->syms[s].count = cnt;
+    ip->syms[s].objtype = type;
+    ip->syms[s].first = ip->nobjs;
+    for (i = 0; i < (cnt ? cnt : 1); i++) {
+        IzlObject *o;
+        if (ip->nobjs >= IZL_MAX_OBJS) { izl_err(ip, DE ? "Zu viele Objekte" : "Too many objects", 0, 0); return 0; }
+        o = &ip->objs[ip->nobjs++];
+        memset(o, 0, sizeof *o);
+        o->sym = s;
+        o->index = cnt ? i : -1;
+        o->type = type;
+        o->parent = parent;
+        o->invokes = -1;
+        o->visible = 1;
+        o->pencolor = 0;
+        o->fillcolor = 0;
+        o->penw = 1;
+        if (type == IZL_O_VALUE) izl_vnum(&o->content, 0);
+        else izl_vstr(&o->content, "");
+    }
+    ip->curobj = s;
+    ip->section = 2;
+    return 1;
+}
+
+static int obj_modifier(IzlInterp *ip, const char *w)
+{
+    Sym *sy = &ip->syms[ip->curobj];
+    int first = sy->first, n = sy->count ? sy->count : 1, i;
+    IzlObject *o = &ip->objs[first];
+    int a = 0, b = 0;
+    unsigned fl = 0;
+
+    if (!izl_stricmp(w, "end")) {
+        if (!expect(ip, ';')) return 0;
+        for (i = 0; i < n; i++)
+            if (ip->be.create) ip->be.create(ip->be.user, ip, first + i);
+        ip->section = 0;
+        ip->curobj = -1;
+        return 1;
+    }
+    if (!izl_stricmp(w, "display")) {
+        IzlValue v;
+        memset(&v, 0, sizeof v);
+        if (!load_eval(ip, &v)) { izl_value_free(&v); return 0; }
+        /* bei frame: Titel ueber dem Rahmen */
+        if (o->type == IZL_O_FILE || o->type == IZL_O_GRAPHIC) {
+            izl_value_free(&v);
+            izl_err(ip, DE ? "display ist hier nicht erlaubt" : "Invalid object for DISPLAY statement", 0, 0);
+            return 0;
+        }
+        for (i = 0; i < n; i++) {
+            IzlObject *oi = &ip->objs[first + i];
+            if (oi->type == IZL_O_VALUE) {
+                double d;
+                if (!izl_tonum(ip, &v, &d)) {
+                    izl_value_free(&v);
+                    izl_err(ip, DE ? "Typfehler in display" : "Type mismatch in DISPLAY stmt", 0, 0);
+                    return 0;
+                }
+                izl_vnum(&oi->content, d);
+            } else izl_vcopy(&oi->content, &v);
+        }
+        izl_value_free(&v);
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "invokes")) {
+        char fn[IZL_MAX_NAME + 1];
+        int fs;
+        if (!izl_read_name(ip, fn)) { izl_err(ip, DE ? "Funktionsname fehlt bei invokes" : "Bad func name on INVOKES", 0, 0); return 0; }
+        fs = func_sym(ip, fn);
+        if (fs < 0) return 0;
+        for (i = 0; i < n; i++) ip->objs[first + i].invokes = fs;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "position") || !izl_stricmp(w, "char_size") || !izl_stricmp(w, "pixel_size")) {
+        if (!load_int(ip, &a) || !expect(ip, ',') || !load_int(ip, &b)) return 0;
+        for (i = 0; i < n; i++) {
+            IzlObject *oi = &ip->objs[first + i];
+            if (w[0] == 'p' || w[0] == 'P') {
+                if (w[1] == 'o' || w[1] == 'O') { oi->x = a; oi->y = b; oi->flags |= IZL_F_POS; }
+                else { oi->pw = a; oi->ph = b; }
+            } else { oi->cw = a; oi->ch = b; }
+        }
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "wrap")) {
+        if (!load_int(ip, &a)) { izl_err(ip, DE ? "Fehler im wrap-Argument." : "Error in WRAP argument.", 0, 0); return 0; }
+        for (i = 0; i < n; i++) ip->objs[first + i].wrap = a;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "hidden")) fl = IZL_F_HIDDEN;
+    else if (!izl_stricmp(w, "box")) fl = IZL_F_BOX;
+    else if (!izl_stricmp(w, "horizontal")) fl = IZL_F_HORIZ;
+    else if (!izl_stricmp(w, "vertical")) fl = IZL_F_VERT;
+    else if (!izl_stricmp(w, "center_h")) fl = IZL_F_CENTER_H;
+    else if (!izl_stricmp(w, "center_v")) fl = IZL_F_CENTER_V;
+    else if (!izl_stricmp(w, "top")) fl = IZL_F_TOP;
+    else if (!izl_stricmp(w, "bottom")) fl = IZL_F_BOTTOM;
+    else if (!izl_stricmp(w, "hug_left")) fl = IZL_F_LEFT;
+    else if (!izl_stricmp(w, "hug_right")) fl = IZL_F_RIGHT;
+    if (fl) {
+        for (i = 0; i < n; i++) {
+            ip->objs[first + i].flags |= fl;
+            if (fl == IZL_F_HIDDEN) ip->objs[first + i].visible = 0;
+        }
+        return expect(ip, ';');
+    }
+    izl_err(ip, DE ? "Unbekannte Objektanweisung: %s" : "Unknown object mod record: %s", w, 0);
+    return 0;
+}
+
+/* ===================================================================== */
+/*  Funktionen: Anweisungen uebersetzen                                  */
+/* ===================================================================== */
+
+/* Ziel einer Zuweisung oder eines get: Variable oder Feldzelle */
+static int read_target(IzlInterp *ip, const char *name, Stmt *st, int allow_whole_array)
+{
+    int s = izl_sym_find(ip, name);
+    if (s < 0) {
+        izl_err(ip, DE ? "Unbekanntes Ziel: %s (Variable zuerst unter variables definieren)"
+                       : "Unknown assign destination:%s", name, 0);
+        return 0;
+    }
+    st->sym = (short)s;
+    st->idx = -1;
+    if (peek(ip, '[')) {
+        int e;
+        ip->p++;
+        e = izl_parse_expr(ip);
+        if (e < 0 || !expect(ip, ']')) return 0;
+        if (ip->syms[s].kind != S_ARR) {
+            izl_err(ip, DE ? "%s ist kein Feld" : "Non-array referenced with index", name, 0);
+            return 0;
+        }
+        st->idx = (short)e;
+    } else if (ip->syms[s].kind == S_ARR && !allow_whole_array) {
+        izl_err(ip, DE ? "Feld %s ohne Index benutzt" : "Array referenced without index", name, 0);
+        return 0;
+    }
+    return 1;
+}
+
+static int opt_expr(IzlInterp *ip, short *e)
+{
+    *e = -1;
+    if (peek(ip, ',')) {
+        int n;
+        ip->p++;
+        n = izl_parse_expr(ip);
+        if (n < 0) return 0;
+        *e = (short)n;
+    }
+    return 1;
+}
+
+static int need_expr(IzlInterp *ip, short *e)
+{
+    int n = izl_parse_expr(ip);
+    if (n < 0) return 0;
+    *e = (short)n;
+    return 1;
+}
+
+static int func_statement(IzlInterp *ip, const char *w)
+{
+    int si;
+    Stmt *st;
+    char name[IZL_MAX_NAME + 1];
+
+    if (!izl_stricmp(w, "end")) {
+        if (ip->csp > 0) {
+            izl_err(ip, DE ? "Funktion %s endet mit offenem if/while"
+                           : "Function %s ended with unclosed IF/WHILE", ip->syms[ip->curfunc].name, 0);
+            return 0;
+        }
+        if (new_stmt(ip, ST_RETURN) < 0) return 0;
+        ip->section = 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "if") || !izl_stricmp(w, "while")) {
+        int iswhile = (w[0] == 'w' || w[0] == 'W');
+        si = new_stmt(ip, iswhile ? ST_WHILE : ST_IF);
+        if (si < 0 || !need_expr(ip, &ip->stmts[si].e1)) return 0;
+        if (ip->csp >= 64) { izl_err(ip, DE ? "Zu tief verschachtelt" : "Too many nested IF/WHILEs in %s", ip->syms[ip->curfunc].name, 0); return 0; }
+        ip->cstack[ip->csp++] = si;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "else")) {
+        int top;
+        if (ip->csp == 0 || ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_IF) {
+            izl_err(ip, DE ? "else ohne if" : "Badly constructed IF", 0, 0);
+            return 0;
+        }
+        top = ip->cstack[ip->csp - 1];
+        si = new_stmt(ip, ST_ELSE);
+        if (si < 0) return 0;
+        ip->stmts[top].jump = (short)(si + 1);
+        ip->cstack[ip->csp - 1] = si;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "end_if")) {
+        int top;
+        if (ip->csp == 0 || (ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_IF &&
+                             ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_ELSE)) {
+            izl_err(ip, DE ? "end_if ohne if" : "Invalid nested IF/WHILEs in %s", ip->syms[ip->curfunc].name, 0);
+            return 0;
+        }
+        top = ip->cstack[--ip->csp];
+        si = new_stmt(ip, ST_ENDIF);
+        if (si < 0) return 0;
+        ip->stmts[top].jump = (short)si;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "end_while")) {
+        int top;
+        if (ip->csp == 0 || ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_WHILE) {
+            izl_err(ip, DE ? "end_while ohne while" : "Invalid nested IF/WHILEs in %s", ip->syms[ip->curfunc].name, 0);
+            return 0;
+        }
+        top = ip->cstack[--ip->csp];
+        si = new_stmt(ip, ST_ENDWHILE);
+        if (si < 0) return 0;
+        ip->stmts[si].jump = (short)top;
+        ip->stmts[top].jump = (short)(si + 1);
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "call")) {
+        int fs;
+        si = new_stmt(ip, ST_CALL);
+        if (si < 0) return 0;
+        if (!izl_read_name(ip, name)) { izl_err(ip, DE ? "Funktionsname fehlt bei call" : "Bad function identifier in CALL.", 0, 0); return 0; }
+        fs = func_sym(ip, name);
+        if (fs < 0) return 0;
+        ip->stmts[si].sym = (short)fs;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "get")) {
+        short osym, oidx;
+        si = new_stmt(ip, ST_GET);
+        if (si < 0 || !read_objref(ip, &osym, &oidx) || !expect(ip, ',')) return 0;
+        st = &ip->stmts[si];
+        st->e3 = osym;   /* Objekt */
+        st->jump = oidx; /* Objektindex */
+        if (!izl_read_name(ip, name)) { izl_err(ip, DE ? "Ziel fehlt bei get" : "Bad destination in GET.", 0, 0); return 0; }
+        if (!read_target(ip, name, &ip->stmts[si], 1)) return 0;
+        if (!opt_expr(ip, &ip->stmts[si].e2)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "put") || !izl_stricmp(w, "append")) {
+        si = new_stmt(ip, (w[0] == 'p' || w[0] == 'P') ? ST_PUT : ST_APPEND);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!read_objref(ip, &st->sym, &st->idx) || !expect(ip, ',')) return 0;
+        if (!need_expr(ip, &ip->stmts[si].e1) || !opt_expr(ip, &ip->stmts[si].e2)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "hide") || !izl_stricmp(w, "show") || !izl_stricmp(w, "close")) {
+        int k = !izl_stricmp(w, "hide") ? ST_HIDE : (!izl_stricmp(w, "show") ? ST_SHOW : ST_CLOSE);
+        si = new_stmt(ip, k);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!read_objref(ip, &st->sym, &st->idx)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "set")) {
+        char attr[IZL_MAX_NAME + 1];
+        si = new_stmt(ip, ST_SET);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!read_objref(ip, &st->sym, &st->idx) || !expect(ip, ',')) return 0;
+        if (!izl_read_name(ip, attr)) { izl_err(ip, DE ? "Unbekanntes set-Attribut" : "Bad SET item name.", 0, 0); return 0; }
+        st = &ip->stmts[si];
+        if (!izl_stricmp(attr, "pen")) st->sub = 0;
+        else if (!izl_stricmp(attr, "pen_color")) st->sub = 1;
+        else if (!izl_stricmp(attr, "fill_color")) st->sub = 2;
+        else if (!izl_stricmp(attr, "pen_width")) st->sub = 3;
+        else { izl_err(ip, DE ? "Unbekanntes set-Attribut %s" : "Bad SET item name. %s", attr, 0); return 0; }
+        if (!expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e1)) return 0;
+        if (ip->stmts[si].sub == 0) {
+            if (!expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e2)) return 0;
+        }
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "draw") || !izl_stricmp(w, "fill")) {
+        char shape[IZL_MAX_NAME + 1];
+        si = new_stmt(ip, (w[0] == 'd' || w[0] == 'D') ? ST_DRAW : ST_FILL);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!read_objref(ip, &st->sym, &st->idx) || !expect(ip, ',')) return 0;
+        if (!izl_read_name(ip, shape)) { izl_err(ip, DE ? "Unbekannte Form" : "Bad draw/fill shape name.", 0, 0); return 0; }
+        st = &ip->stmts[si];
+        if (!izl_stricmp(shape, "line")) st->sub = 0;
+        else if (!izl_stricmp(shape, "rectangle")) st->sub = 1;
+        else if (!izl_stricmp(shape, "ellipse")) st->sub = 2;
+        else { izl_err(ip, DE ? "Unbekannte Form %s" : "Bad draw/fill shape name. %s", shape, 0); return 0; }
+        if (!expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e1) ||
+            !expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e2)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "move") || !izl_stricmp(w, "timer")) {
+        int mv = (w[0] == 'm' || w[0] == 'M');
+        si = new_stmt(ip, mv ? ST_MOVE : ST_TIMER);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!read_objref(ip, &st->sym, &st->idx) || !expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e1)) return 0;
+        if (mv && (!expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e2))) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "play")) {
+        const char *save = ip->p;
+        int sl = ip->line, k;
+        si = new_stmt(ip, ST_PLAY);
+        if (si < 0) return 0;
+        if (izl_read_name(ip, name) && (k = kw_index(soundnames, name)) >= 0 && izl_sym_find(ip, name) < 0) {
+            ip->stmts[si].sub = (unsigned char)(k + 1);
+            return expect(ip, ';');
+        }
+        ip->p = save; ip->line = sl;
+        if (!need_expr(ip, &ip->stmts[si].e1)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "open") || !izl_stricmp(w, "seek_start") || !izl_stricmp(w, "seek_here") || !izl_stricmp(w, "seek_end")) {
+        int op = !izl_stricmp(w, "open");
+        si = new_stmt(ip, op ? ST_OPEN : ST_SEEK);
+        if (si < 0) return 0;
+        st = &ip->stmts[si];
+        if (!op) st->sub = (unsigned char)(!izl_stricmp(w, "seek_start") ? 0 : (!izl_stricmp(w, "seek_here") ? 1 : 2));
+        if (!read_objref(ip, &st->sym, &st->idx) || !expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e1)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "copy") || !izl_stricmp(w, "rename")) {
+        si = new_stmt(ip, (w[0] == 'c' || w[0] == 'C') ? ST_COPY : ST_RENAME);
+        if (si < 0 || !need_expr(ip, &ip->stmts[si].e1) || !expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e2)) return 0;
+        return expect(ip, ';');
+    }
+    if (!izl_stricmp(w, "delete") || !izl_stricmp(w, "setdir") || !izl_stricmp(w, "eval")) {
+        int k = !izl_stricmp(w, "delete") ? ST_DELETE : (!izl_stricmp(w, "setdir") ? ST_SETDIR : ST_ASSIGN);
+        si = new_stmt(ip, k);
+        if (si < 0 || !need_expr(ip, &ip->stmts[si].e1)) return 0;
+        return expect(ip, ';');
+    }
+    /* Zuweisung: name {[index]} = ausdruck */
+    si = new_stmt(ip, ST_ASSIGN);
+    if (si < 0) return 0;
+    if (!read_target(ip, w, &ip->stmts[si], 0)) return 0;
+    if (!expect(ip, '=')) return 0;
+    if (!need_expr(ip, &ip->stmts[si].e1)) return 0;
+    return expect(ip, ';');
+}
+
+/* ===================================================================== */
+/*  Laden                                                                */
+/* ===================================================================== */
+
+IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
+{
+    IzlInterp *ip = (IzlInterp *)izl_alloc(sizeof(IzlInterp));
+    if (!ip) return 0;
+    ip->be = *be;
+    ip->loc = loc ? *loc : izl_locale_en;
+    ip->numloc = ip->loc;
+    ip->numloc.thousands = 0;
+    ip->invoker = -1;
+    ip->curobj = -1;
+    ip->curfunc = -1;
+    ip->rnd = 20261214UL;
+    if (ip->be.setdir) ip->be.setdir(ip->be.user, 0, ip->curdir, sizeof ip->curdir);
+    return ip;
+}
+
+void izl_free(IzlInterp *ip)
+{
+    int i, k;
+    if (!ip) return;
+    for (i = 0; i < ip->nobjs; i++) {
+        if (ip->objs[i].fh && ip->be.fclose_) ip->be.fclose_(ip->be.user, ip->objs[i].fh);
+        izl_value_free(&ip->objs[i].content);
+    }
+    for (i = 0; i < ip->nsyms; i++) {
+        Sym *s = &ip->syms[i];
+        izl_value_free(&s->val);
+        if (s->arr) { for (k = 0; k < s->count; k++) izl_value_free(&s->arr[k]); izl_mfree(s->arr); }
+        if (s->bytes) izl_mfree(s->bytes);
+    }
+    for (i = 0; i < ip->nnodes; i++) if (ip->nodes[i].str) izl_mfree(ip->nodes[i].str);
+    izl_mfree(ip);
+}
+
+int izl_load(IzlInterp *ip, const char *src, const char *name)
+{
+    char w[IZL_MAX_NAME + 1];
+    ip->src = src;
+    ip->p = src;
+    ip->line = 1;
+    ip->section = 0;
+    izl_strlcpy(ip->progname, name ? name : "", sizeof ip->progname);
+    while (!ip->haserr) {
+        if (at_end(ip)) break;
+        if (*ip->p == ';') { ip->p++; continue; }
+        if (!izl_read_name(ip, w)) {
+            char t[2]; t[0] = *ip->p; t[1] = 0;
+            izl_err(ip, DE ? "Unerwartetes Zeichen \"%s\"" : "Invalid: %s", t, 0);
+            break;
+        }
+        switch (ip->section) {
+        case 0: {
+            int t = kw_index(objkw, w);
+            if (t > 0) { obj_definition(ip, t); break; }
+            if (!izl_stricmp(w, "variables")) { if (expect(ip, ';')) ip->section = 1; break; }
+            if (!izl_stricmp(w, "numbers")) {
+                char m[IZL_MAX_NAME + 1];
+                izl_read_name(ip, m);
+                if (!izl_stricmp(m, "neutral")) { ip->numloc.decimal = '.'; }
+                else if (!izl_stricmp(m, "local")) { ip->numloc.decimal = ip->loc.decimal; }
+                else { izl_err(ip, DE ? "numbers local; oder numbers neutral; erwartet" : "Expected numbers local; or numbers neutral;", 0, 0); break; }
+                expect(ip, ';');
+                break;
+            }
+            if (!izl_stricmp(w, "function")) {
+                char fn[IZL_MAX_NAME + 1];
+                int fs;
+                if (!izl_read_name(ip, fn)) { izl_err(ip, DE ? "Funktionsname fehlt" : "Bad func name", 0, 0); break; }
+                fs = func_sym(ip, fn);
+                if (fs < 0) break;
+                if (ip->syms[fs].fstart >= 0) { izl_err(ip, DE ? "Funktion %s doppelt definiert" : "Function %s defined twice", fn, 0); break; }
+                ip->syms[fs].fstart = ip->nstmts;
+                ip->curfunc = fs;
+                ip->csp = 0;
+                if (expect(ip, ';')) ip->section = 3;
+                break;
+            }
+            izl_err(ip, DE ? "Unbekannte Anweisung au\247erhalb von Funktionen: %s"
+                           : "%s statement not in function definition", w, 0);
+            break;
+        }
+        case 1:
+            if (!izl_stricmp(w, "end")) { if (expect(ip, ';')) ip->section = 0; }
+            else var_definition(ip, w);
+            break;
+        case 2:
+            obj_modifier(ip, w);
+            break;
+        case 3:
+            func_statement(ip, w);
+            break;
+        }
+    }
+    if (!ip->haserr && ip->section != 0) {
+        izl_err(ip, DE ? "Programm endet vor \"end;\"" : "Program ends before \"end;\"", 0, 0);
+    }
+    if (!ip->haserr) {
+        int i;
+        for (i = 0; i < ip->nsyms; i++)
+            if (ip->syms[i].kind == S_FUNC && ip->syms[i].fstart < 0) {
+                izl_err(ip, DE ? "Funktion %s nicht gefunden" : "Function %s not found", ip->syms[i].name, 0);
+                break;
+            }
+    }
+    ip->line = 0;
+    return ip->haserr ? 1 : 0;
+}
+
+/* ===================================================================== */
+/*  Ausfuehren                                                           */
+/* ===================================================================== */
+
+static int resolve_obj(IzlInterp *ip, int sym, int idx, int *obj)
+{
+    if (sym == REF_INVOKER) {
+        if (ip->invoker < 0) { izl_err(ip, DE ? "Kein ausl\232sendes Objekt" : "Bad object identifier.", 0, 0); return 0; }
+        *obj = ip->invoker;
+        return 1;
+    }
+    if (idx >= 0) {
+        IzlValue v;
+        double d;
+        int i;
+        memset(&v, 0, sizeof v);
+        izl_eval(ip, idx, &v);
+        if (!izl_tonum(ip, &v, &d)) {
+            izl_value_free(&v);
+            izl_err(ip, DE ? "Objektindex ist keine Zahl" : "Object array index not numeric.", 0, 0);
+            return 0;
+        }
+        izl_value_free(&v);
+        i = (int)floor(d);
+        if (i < 0 || i >= ip->syms[sym].count) {
+            izl_err(ip, DE ? "%s[%d] Index au\247erhalb des Feldes" : "%s[%d] subscript out of range", ip->syms[sym].name, i);
+            return 0;
+        }
+        *obj = ip->syms[sym].first + i;
+        return 1;
+    }
+    *obj = ip->syms[sym].first;
+    return 1;
+}
+
+static int eval_ok(IzlInterp *ip, int node, IzlValue *v)
+{
+    static const char *en[] = { "", "gen err", "divide by zero", "wrong type", "bad arg count",
+                                "out of range", "undefined name", "number out of range" };
+    static const char *de[] = { "", "allgemeiner Fehler", "Division durch Null", "falscher Typ",
+                                "falsche Anzahl Argumente", "au\247erhalb des Bereichs",
+                                "unbekannter Name", "Zahl au\247erhalb des Bereichs" };
+    izl_eval(ip, node, v);
+    if (ip->haserr) return 0;
+    if (v->type == IZL_T_ERR) {
+        int e = v->err;
+        if (e < 0 || e > 7) e = 1;
+        izl_err(ip, DE ? "Fehler beim Auswerten: %s" : "Evaluation error: %s", DE ? de[e] : en[e], 0);
+        return 0;
+    }
+    return 1;
+}
+
+static int eval_num(IzlInterp *ip, int node, double *d)
+{
+    IzlValue v;
+    int ok;
+    memset(&v, 0, sizeof v);
+    ok = eval_ok(ip, node, &v) && izl_tonum(ip, &v, d);
+    if (!ok && !ip->haserr) izl_err(ip, DE ? "Zahl erwartet" : "wrong type", 0, 0);
+    izl_value_free(&v);
+    return ok;
+}
+
+static int eval_str(IzlInterp *ip, int node, char *buf, int max)
+{
+    IzlValue v;
+    memset(&v, 0, sizeof v);
+    if (!eval_ok(ip, node, &v)) { izl_value_free(&v); return 0; }
+    izl_tostr(ip, &v, buf, max);
+    izl_value_free(&v);
+    return 1;
+}
+
+/* Wert in Variable/Feldzelle schreiben, mit Umwandlung in den Typ */
+static int store(IzlInterp *ip, Stmt *st, IzlValue *v)
+{
+    Sym *s = &ip->syms[st->sym];
+    IzlValue *dst;
+    int vt;
+    if (st->idx >= 0) {
+        double d;
+        int i;
+        if (!eval_num(ip, st->idx, &d)) return 0;
+        i = (int)floor(d);
+        if (i < 0 || i >= s->count) {
+            izl_err(ip, DE ? "%s[%d] Index au\247erhalb des Feldes" : "%s[%d] subscript out of range", s->name, i);
+            return 0;
+        }
+        if (s->isbyte) {
+            double x;
+            if (!izl_tonum(ip, v, &x)) { izl_err(ip, DE ? "Zahl erwartet f\237r Bytefeld" : "wrong type", 0, 0); return 0; }
+            s->bytes[i] = (unsigned char)((long)x & 255);
+            return 1;
+        }
+        dst = &s->arr[i];
+        vt = s->vtype;
+    } else {
+        if (s->kind == S_ARR) {
+            izl_err(ip, DE ? "Feld %s ohne Index benutzt" : "Array referenced without index", s->name, 0);
+            return 0;
+        }
+        dst = &s->val;
+        vt = s->vtype;
+    }
+    if (vt == IZL_T_STR && v->type == IZL_T_NUM) {
+        char b[64];
+        izl_tostr(ip, v, b, sizeof b);
+        izl_vstr(dst, b);
+    } else if (vt == IZL_T_NUM && v->type == IZL_T_STR) {
+        double d;
+        if (!izl_tonum(ip, v, &d)) {
+            izl_err(ip, DE ? "Text kann nicht in die Zahlenvariable %s" : "Type mismatch on %s", s->name, 0);
+            return 0;
+        }
+        izl_vnum(dst, d);
+    } else izl_vcopy(dst, v);
+    return 1;
+}
+
+static void obj_update(IzlInterp *ip, int obj)
+{
+    if (ip->be.update) ip->be.update(ip->be.user, ip, obj);
+}
+
+/* Datei-/Seriell-Ein- und Ausgabe ------------------------------------- */
+
+static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
+{
+    Sym *s = &ip->syms[st->sym];
+    double cnt = -1;
+    long n;
+    if (!o->fh) { izl_err(ip, DE ? "Datei bei get nicht ge\232ffnet." : "File not open on GET.", 0, 0); return 0; }
+    if (st->e2 >= 0 && !eval_num(ip, st->e2, &cnt)) return 0;
+    if (s->kind == S_ARR && s->isbyte && st->idx < 0) {
+        long want = cnt >= 0 ? (long)cnt : s->count;
+        if (want > s->count) { izl_err(ip, DE ? "Zu viele Bytes f\237r Feld" : "Text too large for byte array.", 0, 0); return 0; }
+        n = ip->be.fread_(ip->be.user, o->fh, s->bytes, want);
+        ip->bytesread = (double)(n < 0 ? 0 : n);
+        return 1;
+    }
+    if ((st->idx < 0 ? s->vtype : s->vtype) == IZL_T_STR) {
+        char buf[IZL_MAX_STR];
+        long k = 0;
+        IzlValue v;
+        memset(&v, 0, sizeof v);
+        if (cnt >= 0) {
+            long want = (long)cnt;
+            if (want > IZL_MAX_STR - 1) want = IZL_MAX_STR - 1;
+            k = ip->be.fread_(ip->be.user, o->fh, buf, want);
+            if (k < 0) k = 0;
+            ip->bytesread = (double)k;
+        } else {
+            char c;
+            long total = 0;
+            while (k < IZL_MAX_STR - 1 && ip->be.fread_(ip->be.user, o->fh, &c, 1) == 1) {
+                total++;
+                if (c == '\n') break;
+                if (c == '\r') {
+                    char c2;
+                    if (ip->be.fread_(ip->be.user, o->fh, &c2, 1) == 1) {
+                        if (c2 == '\n') total++;
+                        else ip->be.fseek_(ip->be.user, o->fh, -1, 1);
+                    }
+                    break;
+                }
+                buf[k++] = c;
+            }
+            ip->bytesread = (double)total;
+        }
+        buf[k] = 0;
+        izl_vstr(&v, buf);
+        k = store(ip, st, &v);
+        izl_value_free(&v);
+        return (int)k;
+    } else {
+        /* Zahl: 4 Bytes WWFixed (2 Bytes Bruch, 2 Bytes Ganzzahl), weniger
+           Bytes = nur Ganzzahlteil */
+        unsigned char b[4];
+        long want = cnt >= 0 ? (long)cnt : 4, val;
+        IzlValue v;
+        double d;
+        if (want > 4) { izl_err(ip, DE ? "H\232chstens 4 Bytes f\237r Zahlen" : "Type mismatch on GET.", 0, 0); return 0; }
+        memset(b, 0, sizeof b);
+        n = ip->be.fread_(ip->be.user, o->fh, b, want);
+        ip->bytesread = (double)(n < 0 ? 0 : n);
+        if (want == 4) {
+            long iv = (long)(short)(b[2] | (b[3] << 8));
+            d = iv + (b[0] | (b[1] << 8)) / 65536.0;
+        } else {
+            val = (long)b[0] | ((long)b[1] << 8) | ((long)b[2] << 16);
+            d = (double)val;
+        }
+        memset(&v, 0, sizeof v);
+        izl_vnum(&v, d);
+        n = store(ip, st, &v);
+        izl_value_free(&v);
+        return (int)n;
+    }
+}
+
+static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
+{
+    IzlValue v;
+    double cnt = -1;
+    Node *en = &ip->nodes[st->e1];
+    if (!o->fh) { izl_err(ip, DE ? "Datei bei put nicht ge\232ffnet." : "File not open on PUT.", 0, 0); return 0; }
+    if (st->e2 >= 0 && !eval_num(ip, st->e2, &cnt)) return 0;
+    if (en->kind == N_VAR && ip->syms[en->sym].kind == S_ARR) {
+        Sym *s = &ip->syms[en->sym];
+        long want = cnt >= 0 ? (long)cnt : s->count;
+        if (!s->isbyte) { izl_err(ip, DE ? "Nur Bytefelder als Ganzes schreiben" : "PUT byte array to non-file/text object.", 0, 0); return 0; }
+        if (want > s->count) want = s->count;
+        ip->be.fwrite_(ip->be.user, o->fh, s->bytes, want);
+        return 1;
+    }
+    memset(&v, 0, sizeof v);
+    if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
+    if (v.type == IZL_T_STR) {
+        long len = (long)strlen(v.str);
+        if (cnt >= 0 && cnt < len) len = (long)cnt;
+        ip->be.fwrite_(ip->be.user, o->fh, v.str, len);
+    } else {
+        unsigned char b[4];
+        long want = cnt >= 0 ? (long)cnt : 4, iv;
+        double d = v.num;
+        if (want > 4) { izl_value_free(&v); izl_err(ip, DE ? "H\232chstens 4 Bytes f\237r Zahlen" : "Type mismatch", 0, 0); return 0; }
+        if (want == 4) {
+            double fl = floor(d);
+            long fr = (long)floor((d - fl) * 65536.0 + 0.5);
+            iv = (long)fl;
+            if (fr > 65535L) { fr = 0; iv++; }
+            b[0] = (unsigned char)(fr & 255); b[1] = (unsigned char)((fr >> 8) & 255);
+            b[2] = (unsigned char)(iv & 255); b[3] = (unsigned char)((iv >> 8) & 255);
+        } else {
+            iv = (long)d;
+            b[0] = (unsigned char)(iv & 255); b[1] = (unsigned char)((iv >> 8) & 255);
+            b[2] = (unsigned char)((iv >> 16) & 255); b[3] = 0;
+        }
+        ip->be.fwrite_(ip->be.user, o->fh, b, want);
+    }
+    izl_value_free(&v);
+    return 1;
+}
+
+/* ---- Funktion ausfuehren -------------------------------------------- */
+
+static int run_function(IzlInterp *ip, int fsym);
+
+static int exec(IzlInterp *ip, int pc)
+{
+    while (!ip->stopped) {
+        Stmt *st = &ip->stmts[pc];
+        int obj = -1;
+        ip->line = st->line;
+        if (ip->trace) {
+            static const char *kn[] = { "nop", "assign", "if", "else", "end_if", "while", "end_while",
+                "call", "get", "put", "append", "hide", "show", "set", "draw", "fill", "move", "timer",
+                "play", "open", "close", "seek", "copy", "rename", "delete", "setdir", "end" };
+            char t[80], num[16];
+            izl_num_to_str((double)st->line, num, 0, 0);
+            izl_strlcpy(t, num, sizeof t);
+            izl_strlcpy(t + strlen(t), ": ", 4);
+            izl_strlcpy(t + strlen(t), kn[st->kind], 20);
+            izl_msg(ip, 2, t);
+        }
+        switch (st->kind) {
+        case ST_NOP: case ST_ENDIF: break;
+        case ST_RETURN: return 1;
+        case ST_ASSIGN: {
+            IzlValue v;
+            memset(&v, 0, sizeof v);
+            if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
+            if (st->sym >= 0 && !store(ip, st, &v)) { izl_value_free(&v); return 0; }
+            izl_value_free(&v);
+            break;
+        }
+        case ST_IF: case ST_WHILE: {
+            double d;
+            if (!eval_num(ip, st->e1, &d)) return 0;
+            if (d == 0.0) { pc = st->jump; continue; }
+            break;
+        }
+        case ST_ELSE: pc = st->jump; continue;
+        case ST_ENDWHILE: pc = st->jump; continue;
+        case ST_CALL:
+            if (!run_function(ip, st->sym)) return 0;
+            break;
+        case ST_GET: {
+            IzlObject *o;
+            if (!resolve_obj(ip, st->e3, st->jump, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type == IZL_O_FILE) { if (!file_get(ip, o, st)) return 0; break; }
+            {
+                char buf[IZL_MAX_STR];
+                IzlValue v;
+                Sym *s = &ip->syms[st->sym];
+                int ok;
+                memset(&v, 0, sizeof v);
+                if (o->type == IZL_O_FRAME || o->type == IZL_O_GRAPHIC) {
+                    izl_err(ip, DE ? "Von diesem Objekt kann nicht gelesen werden" : "Invalid object for GET", 0, 0);
+                    return 0;
+                }
+                if (ip->be.readobj && (o->type == IZL_O_TEXT || o->type == IZL_O_VALUE || o->type == IZL_O_FILESEL)
+                    && ip->be.readobj(ip->be.user, ip, obj, buf, sizeof buf)) {
+                    if (o->type == IZL_O_FILESEL) {
+                        if (ip->be.setdir) ip->be.setdir(ip->be.user, 0, ip->curdir, sizeof ip->curdir);
+                    }
+                } else if (o->type == IZL_O_VALUE && o->content.type == IZL_T_NUM) {
+                    izl_num_to_str(o->content.num, buf, -1, 0);
+                } else izl_tostr(ip, &o->content, buf, sizeof buf);
+                if (s->kind == S_ARR && s->isbyte && st->idx < 0) {
+                    int k, l = (int)strlen(buf);
+                    if (l > s->count) { izl_err(ip, DE ? "Text zu lang f\237r Bytefeld." : "Text too large for byte array.", 0, 0); return 0; }
+                    for (k = 0; k < l; k++) s->bytes[k] = (unsigned char)buf[k];
+                    break;
+                }
+                if (s->vtype == IZL_T_NUM || (o->type == IZL_O_VALUE && s->vtype != IZL_T_STR)) {
+                    double d;
+                    if (!izl_str_to_num(buf, &d, &ip->loc)) {
+                        if (buf[0]) { izl_err(ip, DE ? "Eingabe ist keine Zahl (get)." : "Type mismatch on GET.", 0, 0); return 0; }
+                        d = 0;
+                    }
+                    izl_vnum(&v, d);
+                } else izl_vstr(&v, buf);
+                ok = store(ip, st, &v);
+                izl_value_free(&v);
+                if (!ok) return 0;
+            }
+            break;
+        }
+        case ST_PUT: case ST_APPEND: {
+            IzlObject *o;
+            IzlValue v;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type == IZL_O_FILE) {
+                if (st->kind == ST_APPEND) { izl_err(ip, DE ? "append nur f\237r Textobjekte." : "APPEND only valid for text objects.", 0, 0); return 0; }
+                if (!file_put(ip, o, st)) return 0;
+                break;
+            }
+            if (o->type == IZL_O_FRAME || o->type == IZL_O_GRAPHIC) {
+                izl_err(ip, DE ? "put an dieses Objekt nicht m\232glich" : "Unknown object for PUT", 0, 0);
+                return 0;
+            }
+            memset(&v, 0, sizeof v);
+            if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
+            if (st->kind == ST_APPEND) {
+                char a[IZL_MAX_STR], b[IZL_MAX_STR];
+                int la;
+                izl_obj_text(ip, obj, a, sizeof a);
+                if (v.type == IZL_T_NUM) izl_num_to_str(v.num, b, -1, &ip->numloc);
+                else izl_tostr(ip, &v, b, sizeof b);
+                la = (int)strlen(a);
+                izl_strlcpy(a + la, b, (int)sizeof a - la);
+                izl_vstr(&o->content, a);
+            } else if (o->type == IZL_O_VALUE) {
+                double d;
+                if (!izl_tonum(ip, &v, &d) && !(v.type == IZL_T_STR && izl_str_to_num(v.str, &d, &ip->loc))) {
+                    izl_value_free(&v);
+                    izl_err(ip, DE ? "Zahl erwartet (value-Objekt)" : "Type mismatch on PUT", 0, 0);
+                    return 0;
+                }
+                izl_vnum(&o->content, d);
+            } else izl_vcopy(&o->content, &v);
+            izl_value_free(&v);
+            obj_update(ip, obj);
+            break;
+        }
+        case ST_HIDE: case ST_SHOW:
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            ip->objs[obj].visible = st->kind == ST_SHOW;
+            if (ip->be.visible) ip->be.visible(ip->be.user, ip, obj, st->kind == ST_SHOW);
+            break;
+        case ST_SET: {
+            IzlObject *o;
+            IzlValue v;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type != IZL_O_GRAPHIC) { izl_err(ip, DE ? "set nur f\237r graphic-Objekte" : "Bad object for SET.", 0, 0); return 0; }
+            if (st->sub == 0) {
+                double x, y;
+                if (!eval_num(ip, st->e1, &x) || !eval_num(ip, st->e2, &y)) return 0;
+                o->penx = (int)floor(x + 0.5); o->peny = (int)floor(y + 0.5);
+            } else if (st->sub == 3) {
+                double x;
+                if (!eval_num(ip, st->e1, &x)) return 0;
+                o->penw = (int)x;
+            } else {
+                memset(&v, 0, sizeof v);
+                if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
+                if (st->sub == 1) o->pencolor = color_of(ip, &v); else o->fillcolor = color_of(ip, &v);
+                izl_value_free(&v);
+            }
+            break;
+        }
+        case ST_DRAW: case ST_FILL: {
+            IzlObject *o;
+            double w, h;
+            int iw, ih;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type != IZL_O_GRAPHIC) { izl_err(ip, DE ? "draw/fill nur f\237r graphic-Objekte" : "Bad object for draw/fill/move.", 0, 0); return 0; }
+            if (st->kind == ST_FILL && st->sub == 0) { izl_err(ip, DE ? "Linien k\232nnen nicht gef\237llt werden" : "Bad draw/fill shape name.", 0, 0); return 0; }
+            if (!eval_num(ip, st->e1, &w) || !eval_num(ip, st->e2, &h)) return 0;
+            iw = (int)floor(w + 0.5); ih = (int)floor(h + 0.5);
+            if (ip->be.draw) ip->be.draw(ip->be.user, ip, obj, st->sub, st->kind == ST_FILL, o->penx, o->peny, iw, ih);
+            if (st->sub == 0) { o->penx += iw; o->peny += ih; }
+            break;
+        }
+        case ST_MOVE: {
+            double x, y;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            if (!eval_num(ip, st->e1, &x) || !eval_num(ip, st->e2, &y)) return 0;
+            ip->objs[obj].x = (int)x; ip->objs[obj].y = (int)y;
+            ip->objs[obj].flags |= IZL_F_POS;
+            if (ip->be.moveobj) ip->be.moveobj(ip->be.user, ip, obj);
+            break;
+        }
+        case ST_TIMER: {
+            double t;
+            int ty;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            ty = ip->objs[obj].type;
+            if (ty != IZL_O_BUTTON && ty != IZL_O_MENUITEM && ty != IZL_O_FILESEL) {
+                izl_err(ip, DE ? "timer nur f\237r button, menu_item, filesel" : "Error setting timer", 0, 0);
+                return 0;
+            }
+            if (!eval_num(ip, st->e1, &t)) return 0;
+            if (ip->be.timer) ip->be.timer(ip->be.user, ip, obj, (long)t);
+            break;
+        }
+        case ST_PLAY:
+            if (st->sub) { if (ip->be.play) ip->be.play(ip->be.user, soundnames[st->sub - 1], 1); }
+            else {
+                char f[260];
+                if (!eval_str(ip, st->e1, f, sizeof f)) return 0;
+                if (ip->be.play) ip->be.play(ip->be.user, f, kw_index(soundnames, f) >= 0);
+            }
+            break;
+        case ST_OPEN: {
+            char f[260];
+            int err = 0;
+            IzlObject *o;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type != IZL_O_FILE) { izl_err(ip, DE ? "open nur f\237r file-Objekte" : "Non-file used in file op", 0, 0); return 0; }
+            if (!eval_str(ip, st->e1, f, sizeof f)) return 0;
+            if (o->fh && ip->be.fclose_) { ip->be.fclose_(ip->be.user, o->fh); o->fh = 0; }
+            o->fh = ip->be.fopen_ ? ip->be.fopen_(ip->be.user, f, &err) : 0;
+            ip->errorcode = err;
+            if (!o->fh) { izl_err(ip, DE ? "Fehler beim \231ffnen von %s" : "Error opening %s", f, 0); return 0; }
+            break;
+        }
+        case ST_CLOSE: {
+            IzlObject *o;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (o->type != IZL_O_FILE) { izl_err(ip, DE ? "close nur f\237r file-Objekte" : "Object for close: %s, is not file.", ip->syms[o->sym].name, 0); return 0; }
+            if (o->fh && ip->be.fclose_) ip->be.fclose_(ip->be.user, o->fh);
+            o->fh = 0;
+            break;
+        }
+        case ST_SEEK: {
+            IzlObject *o;
+            double d;
+            if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
+            o = &ip->objs[obj];
+            if (!o->fh) { izl_err(ip, DE ? "Datei bei seek nicht ge\232ffnet." : "File not open on SEEK.", 0, 0); return 0; }
+            if (!eval_num(ip, st->e1, &d)) return 0;
+            if (st->sub == 2) d = -d;  /* seek_end: Abstand vom Ende */
+            ip->errorcode = ip->be.fseek_(ip->be.user, o->fh, (long)d, st->sub);
+            break;
+        }
+        case ST_COPY: case ST_RENAME: {
+            char a[260], b[260];
+            if (!eval_str(ip, st->e1, a, sizeof a) || !eval_str(ip, st->e2, b, sizeof b)) return 0;
+            if (st->kind == ST_COPY) ip->errorcode = ip->be.fcopy ? ip->be.fcopy(ip->be.user, a, b) : 1;
+            else ip->errorcode = ip->be.frename ? ip->be.frename(ip->be.user, a, b) : 1;
+            break;
+        }
+        case ST_DELETE: {
+            char a[260];
+            if (!eval_str(ip, st->e1, a, sizeof a)) return 0;
+            ip->errorcode = ip->be.fdelete ? ip->be.fdelete(ip->be.user, a) : 1;
+            break;
+        }
+        case ST_SETDIR: {
+            char a[260];
+            if (!eval_str(ip, st->e1, a, sizeof a)) return 0;
+            ip->errorcode = ip->be.setdir ? ip->be.setdir(ip->be.user, a, ip->curdir, sizeof ip->curdir) : 1;
+            break;
+        }
+        }
+        pc++;
+    }
+    return 0;
+}
+
+static int run_function(IzlInterp *ip, int fsym)
+{
+    int r;
+    if (fsym < 0 || ip->syms[fsym].fstart < 0) {
+        izl_err(ip, DE ? "Funktion %s nicht gefunden" : "Function %s not found", fsym >= 0 ? ip->syms[fsym].name : "?", 0);
+        return 0;
+    }
+    if (ip->depth >= IZL_MAX_CALLDEPTH) {
+        izl_err(ip, DE ? "call zu tief verschachtelt!" : "CALL invocations too deep!", 0, 0);
+        return 0;
+    }
+    ip->depth++;
+    r = exec(ip, ip->syms[fsym].fstart);
+    ip->depth--;
+    return r;
+}
+
+/* ===================================================================== */
+/*  Oeffentliche Schnittstelle                                           */
+/* ===================================================================== */
+
+int izl_start(IzlInterp *ip)
+{
+    int fs = izl_sym_find_kind(ip, "startup", S_FUNC);
+    if (ip->haserr) return 1;
+    if (fs >= 0 && ip->syms[fs].fstart >= 0) {
+        ip->invoker = -1;
+        ip->haserr = 0;
+        run_function(ip, fs);
+        ip->line = 0;
+        return ip->haserr;
+    }
+    return 0;
+}
+
+int izl_invoke(IzlInterp *ip, int obj)
+{
+    IzlObject *o;
+    int fs, save;
+    if (obj < 0 || obj >= ip->nobjs || ip->stopped) return 1;
+    o = &ip->objs[obj];
+    fs = o->invokes >= 0 ? o->invokes : izl_sym_find_kind(ip, ip->syms[o->sym].name, S_FUNC);
+    if (fs < 0 || ip->syms[fs].fstart < 0) {
+        char n[64];
+        izl_strlcpy(n, izl_obj_name(ip, obj), sizeof n);
+        ip->line = 0;
+        izl_err(ip, DE ? "Keine Funktion f\237r Objekt: %s" : "No function associated with object: %s", n, 0);
+        return 1;
+    }
+    save = ip->invoker;
+    ip->invoker = obj;
+    ip->haserr = 0;
+    run_function(ip, fs);
+    ip->invoker = save;
+    ip->line = 0;
+    return ip->haserr;
+}
+
+int izl_timer_fired(IzlInterp *ip, int obj)
+{
+    if (obj < 0 || obj >= ip->nobjs) return 1;
+    if (!ip->objs[obj].visible) return 0;   /* versteckte Objekte loesen nicht aus */
+    return izl_invoke(ip, obj);
+}
+
+void izl_set_trace(IzlInterp *ip, int on) { ip->trace = on; }
+void izl_stop(IzlInterp *ip) { ip->stopped = 1; }
+int izl_obj_count(IzlInterp *ip) { return ip->nobjs; }
+IzlObject *izl_obj(IzlInterp *ip, int obj) { return (obj >= 0 && obj < ip->nobjs) ? &ip->objs[obj] : 0; }
+int izl_has_error(IzlInterp *ip) { return ip->haserr; }
+const char *izl_last_error(IzlInterp *ip) { return ip->lasterr; }
+
+const char *izl_obj_name(IzlInterp *ip, int obj)
+{
+    static char buf[IZL_MAX_NAME + 16];
+    IzlObject *o = &ip->objs[obj];
+    izl_strlcpy(buf, ip->syms[o->sym].name, sizeof buf);
+    if (o->index >= 0) {
+        char num[12];
+        int l = (int)strlen(buf);
+        izl_num_to_str((double)o->index, num, 0, 0);
+        buf[l++] = '[';
+        izl_strlcpy(buf + l, num, 12);
+        l = (int)strlen(buf);
+        buf[l++] = ']';
+        buf[l] = 0;
+    }
+    return buf;
+}
+
+int izl_find_obj(IzlInterp *ip, const char *name, int index)
+{
+    int s = izl_sym_find_kind(ip, name, S_OBJ);
+    if (s < 0) return -1;
+    if (ip->syms[s].count) {
+        if (index < 0 || index >= ip->syms[s].count) return -1;
+        return ip->syms[s].first + index;
+    }
+    return ip->syms[s].first;
+}
+
+/* Anzeigetext: Zahlen im Format der Sprachversion */
+void izl_obj_text(IzlInterp *ip, int obj, char *buf, int max)
+{
+    IzlObject *o = &ip->objs[obj];
+    if (o->content.type == IZL_T_NUM) {
+        char t[64];
+        izl_num_to_str(o->content.num, t, -1, &ip->numloc);
+        izl_strlcpy(buf, t, max);
+    } else izl_tostr(ip, &o->content, buf, max);
+}
+
+const char *izl_var_dump(IzlInterp *ip, const char *name, char *buf, int max)
+{
+    int s = izl_sym_find(ip, name);
+    if (s < 0) { izl_strlcpy(buf, "?", max); return buf; }
+    if (ip->syms[s].kind == S_VAR) {
+        if (ip->syms[s].val.type == IZL_T_STR) {
+            int l;
+            buf[0] = '"';
+            izl_strlcpy(buf + 1, ip->syms[s].val.str ? ip->syms[s].val.str : "", max - 2);
+            l = (int)strlen(buf);
+            if (l < max - 1) { buf[l] = '"'; buf[l + 1] = 0; }
+        } else izl_tostr(ip, &ip->syms[s].val, buf, max);
+    } else {
+        Sym *sy = &ip->syms[s];
+        int i, l = 0;
+        buf[l++] = '{';
+        for (i = 0; i < sy->count && l < max - 40; i++) {
+            char t[64];
+            if (i) { buf[l++] = ';'; buf[l++] = ' '; }
+            if (sy->isbyte) izl_num_to_str((double)sy->bytes[i], t, 0, 0);
+            else izl_tostr(ip, &sy->arr[i], t, sizeof t);
+            izl_strlcpy(buf + l, t, max - l);
+            l = (int)strlen(buf);
+        }
+        buf[l++] = '}';
+        buf[l] = 0;
+    }
+    return buf;
+}

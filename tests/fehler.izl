@@ -1,0 +1,8 @@
+# Ladefehler mit Zeilennummer
+variables;
+x = 1;
+end;
+
+function f;
+x = y + 1;
+end;

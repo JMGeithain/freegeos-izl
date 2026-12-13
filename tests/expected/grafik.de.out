@@ -1,0 +1,7 @@
+[status] geladen: 2 Objekte
+> click malen
+[fill] g rectangle at 0,0 size 100,80 color light_blue
+[draw] g line at 10,10 size 30,20 color red
+[draw] g line at 40,30 size -10,5 color red
+[draw] g ellipse at 50,40 size 20,20 color red
+[fill] g ellipse at 50,40 size 10,10 color light_gray

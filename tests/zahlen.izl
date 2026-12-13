@@ -1,0 +1,26 @@
+# Zahlenformat: deutsche und englische Fassung
+variables;
+a = 1234.5;
+b = 0;
+c = 0;
+t = "";
+e = 0;
+end;
+
+label l1; display a; end;
+label l2; display "Preis: " & a & " EUR"; end;
+label l3; display format(a, 2); end;
+label l4; display string(a, 2); end;
+value v1; display 2.5; end;
+text  t1; display ""; end;
+menu_item rechnen; end;
+
+function rechnen;
+get t1, t;
+b = value(t) * 2;
+get v1, c;
+e = eval("1,5 + 2");
+put l1, b;
+put l2, c / 4;
+put l3, eval("sum(1;2;3,5)");
+end;

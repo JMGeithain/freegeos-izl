@@ -1,0 +1,83 @@
+# Objekte, Objektfelder, invoker/invokersub, Steuerung
+variables;
+summe = 0;
+i = 0;
+tiefe = 0;
+text1 = "";
+end;
+
+frame haupt;
+vertical;
+box;
+center_h;
+end;
+
+label titel, haupt; display "Tasten-Test"; end;
+
+frame feld, haupt;
+horizontal;
+wrap 3;
+end;
+
+button taste[6], feld;
+pixel_size 20, 20;
+invokes gedrueckt;
+end;
+
+label anzeige, haupt; display 0; end;
+text eingabe, haupt; char_size 10, 1; display "abc"; end;
+value zahl, haupt; display 5; end;
+
+frame versteckt; hidden; end;
+button wecker, versteckt; end;
+
+menu_item zuruecksetzen; display "Zurücksetzen"; end;
+menu_item rekursion; display "Rekursion"; end;
+menu_item lesen; end;
+menu_item ohnefunktion; end;
+
+function startup;
+i = 0;
+while i < 6;
+  put taste[i], i + 1;
+  i = i + 1;
+end_while;
+end;
+
+function gedrueckt;
+summe = summe + invokersub + 1;
+put anzeige, "Summe " & summe;
+if invokersub = 5;
+  put invoker, "X";
+  hide taste[0];
+else;
+  if summe > 10;
+    show taste[0];
+    timer wecker, 30;
+  end_if;
+end_if;
+end;
+
+function wecker;
+put titel, "Wecker von " & invoker;
+end;
+
+function zuruecksetzen;
+summe = 0;
+put anzeige, summe;
+end;
+
+function tief;
+tiefe = tiefe + 1;
+call tief;
+end;
+
+function rekursion;
+call tief;
+end;
+
+function lesen;
+get eingabe, text1;
+get zahl, summe;
+put anzeige, text1 & "/" & summe * 2;
+end;

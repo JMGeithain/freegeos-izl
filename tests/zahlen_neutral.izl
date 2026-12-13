@@ -1,0 +1,9 @@
+# "numbers neutral;" verhaelt sich wie IZL 2.0 unter amerikanischem GEOS
+numbers neutral;
+variables;
+a = 1234.5;
+t = "Wert " & a;
+end;
+label l1; display a; end;
+label l2; display t; end;
+label l3; display format(a, 1); end;

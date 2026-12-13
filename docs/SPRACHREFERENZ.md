@@ -1,0 +1,154 @@
+# IZL 3 – Sprachreferenz
+
+IZL 3 versteht IZL-2.0-Programme unverändert. Neuerungen sind mit
+**neu** markiert. Schlüsselwörter und Namen dürfen groß oder klein
+geschrieben werden.
+
+## Grundregeln
+
+* Jede Anweisung endet mit `;`. Leere Anweisungen (`;;`) stören nicht.
+* `#` leitet einen Kommentar bis zum Zeilenende ein.
+* Namen: Buchstaben, Ziffern, `_`; bis 32 Zeichen (**neu**, früher 10).
+* Variablen, Objekte und Funktionen haben getrennte Namensräume:
+  `button deal` und `function deal` gehören zusammen.
+* Alles ist global. Variablen und Objekte müssen vor ihrer Verwendung
+  definiert sein; Funktionen dürfen später kommen.
+* Zahlen im Quelltext immer mit Dezimalpunkt (`3.5`), Argumente immer mit
+  Komma getrennt (`left(s, 3)`) – in beiden Sprachfassungen.
+
+## Aufbau eines Programms
+
+```
+numbers local;            # neu, optional: local (Vorgabe) oder neutral
+
+variables;
+  name = ausdruck;
+  feld[anzahl];
+  feld[anzahl] = wert1, wert2, ...;   # letzter Wert füllt den Rest
+  bytes[anzahl] = $13, 10;            # Bytefeld
+end;
+
+frame rahmen;  vertical; box; center_h; end;
+button ok, rahmen;  display "OK";  end;
+
+function ok;
+  ...
+end;
+
+function startup;   # läuft nach dem Laden
+  ...
+end;
+```
+
+## Objekte
+
+`typ name {[anzahl]} {, eltern {[index]}}; … end;`
+
+| Typ | Zweck |
+|---|---|
+| `frame` | Rahmen/Gruppe, ordnet Kinder an; mit `display` eine Überschrift |
+| `button` | Knopf, ruft beim Anklicken eine Funktion |
+| `menu_item` | Menüpunkt, ruft eine Funktion |
+| `label` | feste Beschriftung |
+| `text` | Texteingabe |
+| `value` | Zahlenfeld mit Pfeilen |
+| `graphic` | Zeichenfläche (`pixel_size` angeben) |
+| `file` | Datei oder serielle Schnittstelle |
+| `filesel` | Dateiauswahl |
+
+Objektanweisungen: `display ausdruck; invokes funktion; hidden;
+position x, y; char_size b, h; pixel_size b, h; box; horizontal; vertical;
+top; bottom; hug_left; hug_right; center_h; center_v; wrap anzahl;`
+
+Ohne `invokes` ruft ein Objekt die Funktion gleichen Namens. Objektfelder
+(`button taste[6]`) rufen alle dieselbe Funktion; `invokersub` liefert den
+Index, `invoker` den Namen, und `invoker` darf als Objekt benutzt werden
+(`put invoker, "X";`).
+
+## Anweisungen in Funktionen
+
+| Anweisung | Wirkung |
+|---|---|
+| `var = ausdruck;` `feld[i] = ausdruck;` | Zuweisung |
+| `if bed; … {else; …} end_if;` | Verzweigung |
+| `while bed; … end_while;` | Schleife |
+| `call funktion;` | Funktion aufrufen (Tiefe bis 32) |
+| `get objekt, var {, anzahl};` | aus Objekt oder Datei lesen |
+| `put objekt, ausdruck {, anzahl};` | in Objekt oder Datei schreiben |
+| `append text, ausdruck;` | an Text anhängen |
+| `show obj;` `hide obj;` | ein-/ausblenden (Rahmen mit Kindern) |
+| `move obj, x, y;` | verschieben |
+| `timer obj, ticks;` | Objekt nach ticks/60 Sekunden auslösen |
+| `set g, pen, x, y;` `set g, pen_color, farbe;` `set g, fill_color, farbe;` `set g, pen_width, n;` | Grafikeinstellungen |
+| `draw g, line\|rectangle\|ellipse, b, h;` `fill g, rectangle\|ellipse, b, h;` | zeichnen ab Stiftposition (Linie: relativ, Stift wandert mit) |
+| `play "datei.wav";` `play error;` | Klang (Systemklänge: error, warning, notify, no_input, key_click, alarm) |
+| `open f, "name";` `open f, "com1:9600,N,8,1";` `close f;` | Datei/Schnittstelle |
+| `seek_start f, n;` `seek_here f, n;` `seek_end f, n;` | Position |
+| `copy a, b;` `rename a, b;` `delete a;` `setdir pfad;` | Dateiverwaltung, Ergebnis in `error_code` |
+
+Farben: `black blue green cyan red violet brown light_gray dark_gray
+light_blue light_green light_cyan light_red light_violet yellow white`
+(auch `grey`) oder 0–15.
+
+### Dateien
+
+* `get f, textvar;` liest bis Zeilenende (CR/LF), `get f, textvar, n;` genau
+  n Zeichen.
+* Zahlenvariablen: 4 Bytes im GEOS-Format WWFixed (2 Byte Bruch, 2 Byte
+  Ganzzahl); mit Anzahl 1–3 nur der Ganzzahlanteil.
+* Bytefelder als Ganzes: `get f, puffer;` `put f, puffer, 3;`
+* `bytesread` enthält die Anzahl gelesener Bytes.
+
+## Ausdrücke
+
+Vorrang (hoch → niedrig): Vorzeichen `-` und Prozent `x%` · `^` ·
+`*` `/` · `%` (Rest) · `+` `-` `&` · `=` `<>` `<` `>` `<=` `>=`.
+Vergleiche liefern 1 oder 0; Text wird ohne Rücksicht auf Groß/Klein
+verglichen. `&` verbindet Texte, Zahlen werden dabei in Text umgewandelt.
+
+Eingebaute Variablen: `invoker`, `invokersub`, `bytesread`, `error_code`,
+`curdir`.
+
+### Funktionen
+
+* **Mathematik:** ABS, EXP, FACT, INT (abrunden), LN, LOG, MOD, PRODUCT,
+  ROUND(x {, stellen}), SQRT, SUM, TRUNC
+* **Trigonometrie:** ACOS, ACOSH, ASIN, ASINH, ATAN, ATAN2(x, y), ATANH, COS,
+  COSH, DEGREES, PI, RADIANS, SIN, SINH, TAN, TANH
+* **Statistik:** AVG, MAX, MIN, RANDOM, RANDOMN(n) (0 … n-1), STD, STDP
+* **Logik:** AND, OR, TRUE, FALSE, CHOOSE(i, …) (ab 0), ISERR, ERR
+* **Text:** CHAR, CLEAN, CODE, EXACT, FIND(such, text, start) (ab 0),
+  LEFT, LENGTH, LOWER, MID(text, start, n) (ab 0), PROPER, REPEAT,
+  REPLACE(text, start, n, neu) (ab 0), RIGHT, STRING(x, stellen), TRIM,
+  UPPER, VALUE, **FORMAT(x {, stellen})** (neu)
+* **Datum/Zeit** (Kennzahl 1 = 1.1.1900, Bruchteil = Uhrzeit): DATE(j, m, t),
+  DATEVALUE("24.12.2026" / "12/24/2026" / "2026-12-24"), DAY, MONTH, YEAR,
+  WEEKDAY (1 = Sonntag), TIME(h, m, s), TIMEVALUE("13:45"), HOUR, MINUTE,
+  SECOND, NOW, TODAY
+* **Finanzen:** CTERM, DDB, FV, IRR, NPV, PMT, PV, RATE, SLN, SYD, TERM
+* **EVAL(text)** rechnet einen Text als Ausdruck aus.
+
+Statt einzelner Werte darf ein ganzes Feld übergeben werden:
+`sum(liste)`, `max(werte)`, `npv(0.05, zahlungen)` (**neu**).
+
+## Zahlen in der deutschen und englischen Fassung
+
+| | deutsch | englisch |
+|---|---|---|
+| Quelltext | `3.5`, `left(s, 3)` | gleich |
+| Anzeige in Objekten, `&`, `STRING` | `3,5` | `3.5` |
+| `FORMAT(1234.5, 2)` | `1.234,50` | `1,234.50` |
+| Eingaben (`get`, `VALUE`) | `3,5`, `1.234,5` und `3.5` | `3.5`, `1,234.5` |
+| `EVAL("…")` | `"1,5 + sum(1; 2)"` wie GeoCalc | `"1.5 + sum(1, 2)"` |
+
+Mit `numbers neutral;` am Programmanfang verhält sich auch die deutsche
+Fassung bei `&`, `STRING`, Anzeige und `EVAL` wie IZL 2.0 unter
+amerikanisch eingestelltem GEOS. `FORMAT` bleibt immer im Landesformat.
+
+## Unterschiede zu IZL 2.0
+
+* Unabhängig von den GEOS-Voreinstellungen; kein Kernel-Patch nötig.
+* Namen bis 32 Zeichen, Felder als Funktionsargumente.
+* `.IZT`-Dateien des Originals werden nicht gelesen (Abzug des alten
+  Speicherformats); Programme werden als `.IZL` gestartet.
+* `play` auf dem PC: Systemklänge und WAV, soweit GEOS es kann.

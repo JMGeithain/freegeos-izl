@@ -1,0 +1,74 @@
+[status] geladen: 18 Objekte
+[anzeige] taste[0] = "1"
+[anzeige] taste[1] = "2"
+[anzeige] taste[2] = "3"
+[anzeige] taste[3] = "4"
+[anzeige] taste[4] = "5"
+[anzeige] taste[5] = "6"
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ]
+    label titel "Tasten-Test"
+    frame feld [ horizontal ] wrap 3
+      button taste[0] "1" pixels 20x20
+      button taste[1] "2" pixels 20x20
+      button taste[2] "3" pixels 20x20
+      button taste[3] "4" pixels 20x20
+      button taste[4] "5" pixels 20x20
+      button taste[5] "6" pixels 20x20
+    label anzeige "0"
+    text eingabe "abc" chars 10x1
+    value zahl "5"
+  frame versteckt [ hidden ] (unsichtbar)
+    button wecker ""
+Menü:
+  menu_item zuruecksetzen "Zurücksetzen"
+  menu_item rekursion "Rekursion"
+  menu_item lesen ""
+  menu_item ohnefunktion ""
+> click taste[2]
+[anzeige] anzeige = "Summe 3"
+> click taste[5]
+[anzeige] anzeige = "Summe 9"
+[anzeige] taste[5] = "X"
+[hide] taste[0]
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ]
+    label titel "Tasten-Test"
+    frame feld [ horizontal ] wrap 3
+      button taste[0] "1" pixels 20x20 (unsichtbar)
+      button taste[1] "2" pixels 20x20
+      button taste[2] "3" pixels 20x20
+      button taste[3] "4" pixels 20x20
+      button taste[4] "5" pixels 20x20
+      button taste[5] "X" pixels 20x20
+    label anzeige "Summe 9"
+    text eingabe "abc" chars 10x1
+    value zahl "5"
+  frame versteckt [ hidden ] (unsichtbar)
+    button wecker ""
+Menü:
+  menu_item zuruecksetzen "Zurücksetzen"
+  menu_item rekursion "Rekursion"
+  menu_item lesen ""
+  menu_item ohnefunktion ""
+> click taste[4]
+[anzeige] anzeige = "Summe 14"
+[show] taste[0]
+[timer] wecker 30
+> tick 40
+[timer abgelaufen] wecker
+[anzeige] titel = "Wecker von wecker"
+> click zuruecksetzen
+[anzeige] anzeige = "0"
+> click rekursion
+[fehler] Line 72: CALL invocations too deep!
+> var tiefe
+tiefe = 31
+> type eingabe Hallo
+> type zahl 2,5
+> click lesen
+[anzeige] anzeige = "Hallo/50"
+> click ohnefunktion
+[fehler] No function associated with object: ohnefunktion

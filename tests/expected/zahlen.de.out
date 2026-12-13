@@ -1,0 +1,23 @@
+[status] geladen: 7 Objekte
+> tree
+Fenster:
+  label l1 "1234,5"
+  label l2 "Preis: 1234,5 EUR"
+  label l3 "1.234,50"
+  label l4 "1234,50"
+  value v1 "2,5"
+  text t1 ""
+Menü:
+  menu_item rechnen ""
+> type t1 3,5
+> type v1 7,25
+> click rechnen
+[anzeige] l1 = "7"
+[anzeige] l2 = "1,8125"
+[anzeige] l3 = "6,5"
+> var b
+b = 7
+> var c
+c = 7,25
+> var e
+e = 3,5

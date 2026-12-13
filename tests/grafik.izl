@@ -1,0 +1,18 @@
+# Grafik
+graphic g;
+pixel_size 100, 80;
+end;
+menu_item malen; end;
+function malen;
+set g, fill_color, "light_blue";
+fill g, rectangle, 100, 80;
+set g, pen, 10, 10;
+set g, pen_color, "red";
+draw g, line, 30, 20;
+draw g, line, -10, 5;
+set g, pen, 50, 40;
+set g, pen_color, 4;
+draw g, ellipse, 20, 20;
+set g, fill_color, "grey";
+fill g, ellipse, 10, 10;
+end;

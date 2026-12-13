@@ -1,0 +1,42 @@
+#
+# MWST.IZL - Mehrwertsteuer-Rechner fuer IZL 3
+# Zeigt Kommazahlen in der deutschen Fassung ("19,5"), Eingaben wie
+# "1.234,50" werden verstanden.
+# Copyright 2026 Johannes Moeller, Apache License 2.0
+#
+variables;
+netto = 0;
+satz = 19;
+steuer = 0;
+end;
+
+frame haupt; vertical; box; center_h; end;
+label titel, haupt; display "Mehrwertsteuer-Rechner"; end;
+
+frame zeile1, haupt; horizontal; end;
+label lnetto, zeile1; display "Nettobetrag:"; end;
+text  enetto, zeile1; char_size 12, 1; display ""; end;
+
+frame zeile2, haupt; horizontal; end;
+label lsatz, zeile2; display "Steuersatz (%):"; end;
+value esatz, zeile2; display satz; end;
+
+button rechnen, haupt; display "Rechnen"; end;
+label ergebnis1, haupt; display ""; end;
+label ergebnis2, haupt; display ""; end;
+
+menu_item loeschen; display "Neu"; end;
+
+function rechnen;
+get enetto, netto;
+get esatz, satz;
+steuer = round(netto * satz%, 2);
+put ergebnis1, "Steuer: " & format(steuer, 2);
+put ergebnis2, "Brutto: " & format(netto + steuer, 2);
+end;
+
+function loeschen;
+put enetto, "";
+put ergebnis1, "";
+put ergebnis2, "";
+end;

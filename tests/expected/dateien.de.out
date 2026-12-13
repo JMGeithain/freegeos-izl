@@ -1,0 +1,22 @@
+[status] geladen: 4 Objekte
+> click schreiben
+> click lesen
+> var z1
+z1 = "erste Zeile"
+> var z2
+z2 = "zweite"
+> var w
+w = 3,25
+> var zeile
+zeile = "Zeile"
+> var zahl
+zahl = 65
+> var puffer
+puffer = {65; 66; 67; 0}
+> var n
+n = 3
+> click verwalten
+> var n
+n = 0
+> var zahl
+zahl = 2

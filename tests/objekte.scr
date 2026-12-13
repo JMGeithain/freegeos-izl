@@ -1,0 +1,13 @@
+tree
+click taste[2]
+click taste[5]
+tree
+click taste[4]
+tick 40
+click zuruecksetzen
+click rekursion
+var tiefe
+type eingabe Hallo
+type zahl 2,5
+click lesen
+click ohnefunktion
