@@ -92,8 +92,11 @@ static int parse_binary(IzlInterp *ip, int minprec);
 
 static int parse_number(IzlInterp *ip)
 {
-    double v = 0.0, f = 0.1;
+    double v, f;
     int node;
+    IZLDBG("zahl: Gleitkomma beginnt");
+    v = 0.0; f = 0.1;
+    IZLDBG("zahl: 0.0 gesetzt");
     while (isdigit_((unsigned char)*ip->p)) { v = v * 10.0 + (*ip->p - '0'); ip->p++; }
     if (*ip->p == '.' || (ip->evalde && *ip->p == ',' && isdigit_((unsigned char)ip->p[1]))) {
         ip->p++;
@@ -107,6 +110,7 @@ static int parse_number(IzlInterp *ip)
         while (isdigit_((unsigned char)*ip->p)) { e = e * 10 + (*ip->p - '0'); ip->p++; }
         v *= izl_pow10(neg ? -e : e);
     }
+    IZLDBG("zahl: gelesen");
     node = new_node(ip, N_NUM);
     if (node >= 0) ip->nodes[node].num = v;
     return node;

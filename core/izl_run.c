@@ -703,11 +703,13 @@ int izl_load(IzlInterp *ip, const char *src, const char *name)
     while (!ip->haserr) {
         if (at_end(ip)) break;
         if (*ip->p == ';') { ip->p++; continue; }
+        IZLDBG("anweisung");
         if (!izl_read_name(ip, w)) {
             char t[2]; t[0] = *ip->p; t[1] = 0;
             izl_err(ip, DE ? "Unerwartetes Zeichen \"%s\"" : "Invalid: %s", t, 0);
             break;
         }
+        IZLDBG(w);
         switch (ip->section) {
         case 0: {
             int t = kw_index(objkw, w);

@@ -23,6 +23,7 @@
 #include <timedate.h>
 #include <file.h>
 #include <initfile.h>
+#include <system.h>
 #include <string.h>
 #include <stdlib.h>
 #include "izl.h"
@@ -45,6 +46,7 @@
     @message void MSG_IZL_TICK();
     @message void MSG_IZL_CLEAR_LOG();
     @message void MSG_IZL_LOAD_PENDING();
+    @message void MSG_IZL_TESTOPEN();
 @endc
 @classdecl IzlProcessClass, neverSaved;
 
@@ -868,6 +870,36 @@ static void ShowWelcome(Boolean on)
         @call IzlWelcome::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 }
 
+/* Nach einem Neustart aus dem Zustand (state file) koennen noch Objekte
+   eines frueheren Programms im Fenster haengen, zu denen es keinen
+   Interpreter mehr gibt. Alles entfernen, was nicht zum Grundfenster gehoert. */
+static void RemoveStaleChildren(void)
+{
+    static MemHandle freed[8];
+    int nfreed = 0, i, k, pass;
+    for (pass = 0; pass < 2; pass++) {
+        optr parent = pass ? @IzlPrimary : @IzlContent;
+        word n = @call parent::MSG_GEN_COUNT_CHILDREN();
+        for (i = (int)n - 1; i >= 0; i--) {
+            optr c = @call parent::MSG_GEN_FIND_CHILD_AT_POSITION((word)i);
+            MemHandle h;
+            if (c == @IzlWelcome || c == @IzlFileMenu || c == @IzlContent ||
+                c == @IzlOpenDialog || c == @IzlLogDialog || c == @IzlAboutDialog)
+                continue;
+            if (g_block && OptrToHandle(c) == g_block) continue;
+            Dbg("stale child removed");
+            @call c::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+            @call parent::MSG_GEN_REMOVE_CHILD(c, 0);
+            h = OptrToHandle(c);
+            for (k = 0; k < nfreed; k++) if (freed[k] == h) break;
+            if (k == nfreed && nfreed < 8) {
+                freed[nfreed++] = h;
+                @send c::MSG_META_BLOCK_FREE();
+            }
+        }
+    }
+}
+
 static void UnloadProgram(void)
 {
     int i;
@@ -990,6 +1022,8 @@ static void LoadFullPath(DiskHandle disk, char *full)
 
     @callsuper();
     Dbg("open app");
+    RemoveStaleChildren();
+    @call IzlWelcome::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 
     /* [IZL] IZL_DIR = Startordner der Dateiauswahl */
     if (!InitFileReadStringBuffer("IZL", "IZL_DIR", buf, sizeof buf, &size) && size)
@@ -1009,6 +1043,9 @@ static void LoadFullPath(DiskHandle disk, char *full)
         }
         MemUnlock(launchBlock);
     }
+#ifdef IZL_DEBUG
+    @send, forceQueue process::MSG_IZL_TESTOPEN();
+#endif
     /* [IZL] autostart = C:\PFAD\PROG.IZL (z.B. fuer Vorfuehrungen) */
     if (!InitFileReadStringBuffer("IZL", "autostart", buf, sizeof buf, &size) && size) {
         char *p, *name = buf;
@@ -1075,6 +1112,28 @@ static void RunScript(void)
 #define RunScript()
 #endif
 
+/* Testfassung: [IZL] testopen = C:\PFAD\PROG.IZL waehlt die Datei in der
+   Dateiauswahl aus und oeffnet sie wie der Knopf "Oeffnen" */
+@method IzlProcessClass, MSG_IZL_TESTOPEN
+{
+#ifdef IZL_DEBUG
+    char buf[PATH_BUFFER_SIZE];
+    word size;
+    if (InitFileReadStringBuffer("IZL", "testopen", buf, sizeof buf, &size) || !size) return;
+    Dbg("testopen"); Dbg(buf);
+    @call IzlOpenDialog::MSG_GEN_INTERACTION_INITIATE();
+    @call IzlOpenSel::MSG_GEN_FILE_SELECTOR_SET_FULL_SELECTION_PATH(buf, 0);
+    Dbg("selected");
+    @call IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+    @call process::MSG_IZL_OPEN_SELECTED();
+    Dbg("testopen done");
+    if (!InitFileReadStringBuffer("IZL", "testshutdown", buf, sizeof buf, &size) && size) {
+        Dbg("shutdown");
+        SysShutdown(SST_CLEAN_FORCED);
+    }
+#endif
+}
+
 @method IzlProcessClass, MSG_IZL_LOAD_PENDING
 {
     if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
@@ -1116,6 +1175,7 @@ static void RunScript(void)
     char full[PATH_BUFFER_SIZE + FILE_LONGNAME_BUFFER_SIZE];
     dword r = @call IzlOpenSel::MSG_GEN_FILE_SELECTOR_GET_FULL_SELECTION_PATH(full);
     word flags = GFS_GET_ENTRY_FLAGS(r);
+    Dbg("open selected"); Dbg(full);
     if (GFS_GET_ENTRY_TYPE(flags) != GFSET_FILE) return;
     LoadFullPath(GFS_GET_FULL_SELECTION_PATH_DISK_HANDLE(r), full);
 }

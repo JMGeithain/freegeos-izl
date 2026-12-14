@@ -18,7 +18,7 @@ class  IzlProcessClass
 appobj IzlApp
 
 heapspace 12000
-stack     12000
+stack     16000
 
 library geos
 library ui
