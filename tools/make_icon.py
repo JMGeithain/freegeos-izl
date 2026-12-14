@@ -83,8 +83,8 @@ def moniker(name, size, style, img):
     d = bitmap(img)
     return ('@visMoniker %s = {\n    size = %s;\n    style = %s;\n    aspectRatio = normal;\n'
             '    color = color4;\n    cachedSize = %d, %d;\n    gstring {\n'
-            '\tGSDrawBitmapAtCP(%d),\n\tBitmap(%d, %d, BMC_UNCOMPACTED, (BMF_4BIT | BMT_MASK)),\n%s\n'
-            '    }\n}\n\n') % (name, size, style, W, H, len(d) + 6, W, H, fmt(d))
+            '\tGSDrawBitmapAtCP(%d),\n\tBitmap(%d, %d, BMC_UNCOMPACTED, (BMF_4BIT | BMT_MASK)),\n%s,\n'
+            '\tGSEndString()\n    }\n}\n\n') % (name, size, style, W, H, len(d) + 6, W, H, fmt(d))
 
 
 icons = [

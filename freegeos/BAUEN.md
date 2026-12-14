@@ -72,3 +72,14 @@ in `watcomc.geo` seit Juli 2025 und sie bleiben in Gebrauch.
 
 Prüfen: `strings *.obj | grep -E "^(FLOOR|SQRT|LN|EXP|SIN|COS)$"` darf im
 Bauordner nichts finden.
+
+### GString-Bilder brauchen GSEndString
+
+Jedes `gstring { ... }` in einem `@visMoniker` muss mit `GSEndString()`
+enden. Ohne die Endmarke liest GEOS hinter dem Bild weiter und führt
+Speicherreste als Zeichenbefehle aus: Linien quer über den Bildschirm,
+beim zweiten Öffnen des Info-Fensters hing sich das System auf.
+`tools/make_icon.py` schreibt die Endmarke inzwischen selbst.
+
+Die Testfassung kennt im Skript (`[IZL] script`) außerdem die Zeilen
+`about`, `close` und `wait TICKS`, um das Info-Fenster zu prüfen.

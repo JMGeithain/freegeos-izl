@@ -1082,6 +1082,18 @@ static void RunScript(void)
         while (*next && *next != '\r' && *next != '\n') next++;
         while (*next == '\r' || *next == '\n') *next++ = 0;
         Dbg(line);
+        if (!strcmp(line, "about")) {
+            @send, forceQueue IzlAboutDialog::MSG_GEN_INTERACTION_INITIATE();
+            continue;
+        }
+        if (!strcmp(line, "close")) {
+            @send, forceQueue IzlAboutDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+            continue;
+        }
+        if (!strncmp(line, "wait ", 5)) {
+            TimerSleep(atoi(line + 5));
+            continue;
+        }
         p = line;
         while (*p && *p != ' ') p++;
         if (*p) *p++ = 0;
