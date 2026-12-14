@@ -72,6 +72,29 @@ void izl_vcopy(IzlValue *d, const IzlValue *s)
 
 double izl_floor(double d) { return floor(d); }
 
+/* Potenz: ganzzahlige Exponenten selbst (auch fuer negative Basis) */
+double izl_pow(double x, double y)
+{
+    if (y == floor(y) && y >= -1024.0 && y <= 1024.0) {
+        double r = 1.0, b = x;
+        long n = (long)(y < 0 ? -y : y);
+        while (n > 0) { if (n & 1) r *= b; b *= b; n >>= 1; }
+        return y < 0 ? 1.0 / r : r;
+    }
+    if (x == 0.0) return 0.0;
+    return exp(y * IZL_LN(x));
+}
+
+double izl_atan2(double y, double x)
+{
+    const double pi = 3.14159265358979323846;
+    if (x > 0) return atan(y / x);
+    if (x < 0) return y >= 0 ? atan(y / x) + pi : atan(y / x) - pi;
+    if (y > 0) return pi / 2;
+    if (y < 0) return -pi / 2;
+    return 0.0;
+}
+
 double izl_pow10(int n)
 {
     double r = 1.0;

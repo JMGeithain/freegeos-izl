@@ -1,0 +1,8 @@
+/***********************************************************************
+ *  IZL 3 for FreeGEOS - English edition (IZLEN.GEO)
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ ***********************************************************************/
+#define IZL_EN 1
+@define IZL_EN 1
+@include "izlapp.goh"

@@ -450,7 +450,7 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
                 break;
             case OP_POW:
                 if (x < 0 && y != floor(y)) izl_verr(out, IZL_E_NUM);
-                else izl_vnum(out, pow(x, y));
+                else izl_vnum(out, izl_pow(x, y));
                 break;
             default: izl_verr(out, IZL_E_GEN); r = 0;
             }

@@ -12,7 +12,23 @@
 - [x] Kommandozeilen-Host und Tests (`make test`, 14 Läufe deutsch/englisch)
 - [x] Alle 17 Beispielprogramme aus den Paketen laden fehlerfrei
 
-## Stufe 2: GEOS-Anwendung
+## Erledigt (Stufe 2a): FreeGEOS-Anwendung 3.0
+
+- [x] Oberfläche in GOC (`freegeos/izlapp.goh`), deutsche und englische
+      Fassung aus einer Quelle, eigenes Symbol, Info-Fenster mit Logo
+- [x] IZL-Objekte als echte GEOS-Objekte (Vorlagen + MSG_GEN_COPY_TREE),
+      Grafik über GenView, Zeitgeber, Dateien, Systemklänge
+- [x] Fenster nach Inhalt, kein Statusfenster, Meldungen/Trace auf Wunsch
+- [x] in FreeGEOS geprüft: MWST, Poker-Automat, Zeigerinstrument
+
+## Offen für FreeGEOS
+
+- [ ] Dateiauswahl (`filesel`) im Emulator prüfen
+- [ ] Hilfe-Datei, Doppelklick auf `.IZL` im GeoManager (Token-Eintrag)
+- [ ] serielle Schnittstellen, WAV
+- [ ] Code in mehrere Ressourcen aufteilen (Glue warnt vor großen Segmenten)
+
+## Stufe 2b: GeoWorks 1.x
 
 - [ ] Kern mit Open Watcom C/16 übersetzen (Weg wie GeoTabelle:
       C89-Kern + Esp/Glue-Brücke). Für 16 Bit die Tabellen verkleinern
@@ -37,5 +53,4 @@
 
 - [ ] eigenes, dokumentiertes Token-Format (`.IZT` neu) für die
       Weitergabe ohne Quelltext
-- [ ] FreeGEOS-Fassung (gleicher Kern, GOC-Oberfläche)
 - [ ] deutsche Hilfe und Beispiele, Handbuch neu gesetzt

@@ -195,12 +195,12 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
     switch (fn) {
     case F_ABS: NUM(0); RET(fabs(x[0]));
     case F_ACOS: NUM(0); if (x[0] < -1 || x[0] > 1) break; RET(acos(x[0]));
-    case F_ACOSH: NUM(0); if (x[0] < 1) break; RET(log(x[0] + sqrt(x[0] * x[0] - 1)));
+    case F_ACOSH: NUM(0); if (x[0] < 1) break; RET(IZL_LN(x[0] + sqrt(x[0] * x[0] - 1)));
     case F_ASIN: NUM(0); if (x[0] < -1 || x[0] > 1) break; RET(asin(x[0]));
-    case F_ASINH: NUM(0); RET(log(x[0] + sqrt(x[0] * x[0] + 1)));
+    case F_ASINH: NUM(0); RET(IZL_LN(x[0] + sqrt(x[0] * x[0] + 1)));
     case F_ATAN: NUM(0); RET(atan(x[0]));
-    case F_ATAN2: NUM(0); NUM(1); if (x[0] == 0 && x[1] == 0) break; RET(atan2(x[1], x[0]));
-    case F_ATANH: NUM(0); if (x[0] <= -1 || x[0] >= 1) break; RET(0.5 * log((1 + x[0]) / (1 - x[0])));
+    case F_ATAN2: NUM(0); NUM(1); if (x[0] == 0 && x[1] == 0) break; RET(izl_atan2(x[1], x[0]));
+    case F_ATANH: NUM(0); if (x[0] <= -1 || x[0] >= 1) break; RET(0.5 * IZL_LN((1 + x[0]) / (1 - x[0])));
     case F_COS: NUM(0); RET(cos(x[0]));
     case F_COSH: NUM(0); RET(cosh(x[0]));
     case F_SIN: NUM(0); RET(sin(x[0]));
@@ -211,8 +211,8 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
     case F_RADIANS: NUM(0); RET(x[0] * 3.14159265358979323846 / 180.0);
     case F_PI: RET(3.14159265358979323846);
     case F_EXP: NUM(0); RET(exp(x[0]));
-    case F_LN: NUM(0); if (x[0] <= 0) break; RET(log(x[0]));
-    case F_LOG: NUM(0); if (x[0] <= 0) break; RET(log10(x[0]));
+    case F_LN: NUM(0); if (x[0] <= 0) break; RET(IZL_LN(x[0]));
+    case F_LOG: NUM(0); if (x[0] <= 0) break; RET(IZL_LOG10(x[0]));
     case F_SQRT: NUM(0); if (x[0] < 0) break; RET(sqrt(x[0]));
     case F_INT: NUM(0); RET(floor(x[0]));
     case F_TRUNC: NUM(0); RET(x[0] < 0 ? -floor(-x[0]) : floor(x[0]));
@@ -271,7 +271,7 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
 
     /* Finanzen (Formeln wie in Library/Parse) */
     case F_CTERM: NUM(0); NUM(1); NUM(2); if (x[0] <= -1 || x[2] == 0 || x[1] / x[2] <= 0) break;
-        RET(log(x[1] / x[2]) / log(1 + x[0]));
+        RET(IZL_LN(x[1] / x[2]) / IZL_LN(1 + x[0]));
     case F_DDB: {
         double cost, salv, life, per, book, dep = 0;
         NUM(0); NUM(1); NUM(2); NUM(3);
@@ -286,17 +286,17 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         }
         RET(dep);
     }
-    case F_FV: NUM(0); NUM(1); NUM(2); if (x[1] == 0) RET(x[0] * x[2]); RET(x[0] * (pow(1 + x[1], x[2]) - 1) / x[1]);
-    case F_PV: NUM(0); NUM(1); NUM(2); if (x[1] == 0) RET(x[0] * x[2]); RET(x[0] * (1 - pow(1 + x[1], -x[2])) / x[1]);
+    case F_FV: NUM(0); NUM(1); NUM(2); if (x[1] == 0) RET(x[0] * x[2]); RET(x[0] * (izl_pow(1 + x[1], x[2]) - 1) / x[1]);
+    case F_PV: NUM(0); NUM(1); NUM(2); if (x[1] == 0) RET(x[0] * x[2]); RET(x[0] * (1 - izl_pow(1 + x[1], -x[2])) / x[1]);
     case F_PMT: NUM(0); NUM(1); NUM(2); if (x[2] == 0) break; if (x[1] == 0) RET(x[0] / x[2]);
-        RET(x[0] * x[1] / (1 - pow(1 + x[1], -x[2])));
+        RET(x[0] * x[1] / (1 - izl_pow(1 + x[1], -x[2])));
     case F_RATE: NUM(0); NUM(1); NUM(2); if (x[1] == 0 || x[2] == 0 || x[0] / x[1] < 0) break;
-        RET(pow(x[0] / x[1], 1.0 / x[2]) - 1);
+        RET(izl_pow(x[0] / x[1], 1.0 / x[2]) - 1);
     case F_SLN: NUM(0); NUM(1); NUM(2); if (x[2] == 0) break; RET((x[0] - x[1]) / x[2]);
     case F_SYD: NUM(0); NUM(1); NUM(2); NUM(3); if (x[2] <= 0) break;
         RET((x[0] - x[1]) * (x[2] - x[3] + 1) * 2 / (x[2] * (x[2] + 1)));
     case F_TERM: NUM(0); NUM(1); NUM(2); if (x[0] == 0 || x[1] <= -1) break; if (x[1] == 0) RET(x[2] / x[0]);
-        RET(log(1 + x[2] * x[1] / x[0]) / log(1 + x[1]));
+        RET(IZL_LN(1 + x[2] * x[1] / x[0]) / IZL_LN(1 + x[1]));
     case F_NPV: {
         double r, v, sum = 0, f = 1;
         if (!izl_tonum(ip, &args[0], &r)) { izl_verr(out, IZL_E_TYPE); return 1; }
@@ -316,7 +316,7 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
             for (i = 1; i < n; i++) {
                 if (!izl_tonum(ip, &args[i], &v)) { izl_verr(out, IZL_E_TYPE); return 1; }
                 k = i - 1;
-                f = pow(1 + r, k);
+                f = izl_pow(1 + r, k);
                 fv += v / f;
                 d -= k * v / (f * (1 + r));
             }

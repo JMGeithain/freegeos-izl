@@ -1,4 +1,4 @@
-# IZL 3 für GeoWorks – neue deutsche und englische Fassung
+# IZL 3 für FreeGEOS – neue deutsche und englische Fassung
 
 [English](README.en.md) · [Analyse des Originals](docs/ANALYSE.md) ·
 [Sprachreferenz](docs/SPRACHREFERENZ.md) · [Fahrplan](docs/FAHRPLAN.md)
@@ -15,51 +15,76 @@ IZL 2.0, aber ohne dessen Schwächen:
 |---|---|
 | Kommazahlen und Funktionen mit mehreren Argumenten gehen nur unter „amerikanisch“ eingestelltem GEOS (oder mit dem Kernel-Patch `IZLU201`) | eigener Ausdrucksauswerter: Quelltext immer mit `.` und `,`, egal wie GEOS eingestellt ist |
 | Zahlen erscheinen nie im deutschen Format | deutsche Fassung zeigt `3,5` und `1.234,50`, versteht Eingaben wie `1.234,5` |
-| Programmfenster unnötig groß | Fenster nach Inhalt (Stufe 2) |
-| Statusfenster öffnet sich immer | nur Fehlermeldungen, Trace auf Wunsch (Stufe 2) |
+| Programmfenster unnötig groß | Fenster nach Inhalt |
+| Statusfenster öffnet sich immer | nur Fehlermeldungen, Trace auf Wunsch |
 
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## Stand
+## IZL für FreeGEOS (Version 3.0)
 
-**Stufe 1 ist fertig:** der Interpreterkern (`core/`, reines C89) mit allen
-Anweisungen, Objekten und eingebauten Funktionen von IZL 2.0, deutschem und
-englischem Zahlenformat, sowie ein Kommandozeilen-Host zum Testen. Alle 17
-Beispielprogramme aus den Originalpaketen laden fehlerfrei.
+![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
+![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
+![Zeigerinstrument (IZL-Magazin)](bilder/03-zeigerinstrument.png)
+![Poker-Automat aus IZL 2.0](bilder/04-poker.png)
 
-**Stufe 2** ist die eigentliche GEOS-Anwendung `IZL.GEO` für GeoWorks 1.x
-(siehe [Fahrplan](docs/FAHRPLAN.md)).
+### Installation
 
-## Ausprobieren (Linux oder WSL)
+1. [`freegeos/fertig/izl.geo`](freegeos/fertig/izl.geo) (deutsch) und/oder
+   [`freegeos/fertig/izlen.geo`](freegeos/fertig/izlen.geo) (englisch) in den
+   Ordner `WORLD` der FreeGEOS-Installation kopieren.
+2. IZL-Programme (`*.IZL`, Textdateien) z. B. nach `DOCUMENT\IZL` legen.
+3. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
 
-```sh
-make            # baut build/izlhost
-make test       # 14 Testläufe, deutsch und englisch
-build/izlhost -de beispiele/mwst.izl
-```
-
-Ein Testskript simuliert Klicks und Eingaben:
+Optionale Einträge in der `GEOS.INI`:
 
 ```
-type enetto 1.234,50
-click rechnen
+[IZL]
+IZL_DIR = C:\ENSEMBLE\DOCUMENT\IZL     ; Startordner der Dateiauswahl
+autostart = C:\ENSEMBLE\DOCUMENT\IZL\MWST.IZL   ; Programm beim Start laden
 ```
 
-```
-[anzeige] ergebnis1 = "Steuer: 234,56"
-[anzeige] ergebnis2 = "Brutto: 1.469,06"
-```
+### Was die neue Fassung anders macht (Bernds drei Punkte)
+
+1. Das Fenster ist **nur so groß wie das Programm**.
+2. **Kein Statusfenster** mehr. Fehler erscheinen als Meldung; alles andere
+   steht auf Wunsch unter *Datei > Meldungen…*, dort auch *Trace*.
+3. **Zahlen funktionieren unter deutschem GEOS.** Im Quelltext immer
+   `3.5` und `left(s, 3)`; angezeigt wird in der deutschen Fassung `3,5` und
+   `1.469,06`, eingegeben werden darf `1.234,50` oder `1234.5`.
+
+Menü *Datei*: Programm öffnen…, Neu starten (Strg+R), Programm beenden,
+Anweisungen verfolgen (Trace), Meldungen…, Info über IZL. Die Menüpunkte
+eines IZL-Programms stehen im Menü *Programm*.
+
+Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
+Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
+IZL-Magazin, deutsche und englische Fassung.
+
+**Noch nicht unterstützt:** `move`/`position` (die GEOS-Oberfläche ordnet
+Objekte selbst an), serielle Schnittstellen (`open f, "com1:…"`),
+WAV-Dateien (Systemklänge gehen), alte `.IZT`-Dateien. Die Dateiauswahl
+(`filesel`) ist eingebaut, aber noch nicht im Emulator geprüft.
+
+Bauen: [freegeos/BAUEN.md](freegeos/BAUEN.md).
+
+## Der Interpreterkern
+
+Der Kern (`core/`, reines C89) enthält alle Anweisungen, Objekte und
+eingebauten Funktionen von IZL 2.0. Er lässt sich ohne GEOS unter Linux/WSL
+testen; alle 17 Beispielprogramme aus den Originalpaketen laden fehlerfrei.
 
 ## Ordner
 
 | Ordner | Inhalt |
 |---|---|
-| `core/` | Interpreterkern: `izl.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum) |
+| `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum) |
+| `freegeos/` | FreeGEOS-Anwendung (`izlapp.goh`, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
 | `host/` | `izlhost` für die Kommandozeile |
 | `tests/` | Testprogramme, Skripte und erwartete Ausgaben |
 | `beispiele/` | eigene Beispielprogramme |
-| `tools/` | `uniextract.py` packt UniInstaller-Pakete (`*.000`) aus, `geostr.py` holt Text aus GeoWrite-Dateien |
+| `tools/` | `uniextract.py` packt UniInstaller-Pakete (`*.000`) aus, `geostr.py` holt Text aus GeoWrite-Dateien, `make_icon.py` zeichnet das Programmsymbol |
+| `bilder/` | Aufnahmen aus FreeGEOS |
 | `docs/` | Analyse, Sprachreferenz, Fahrplan |
 
 ## Rechte

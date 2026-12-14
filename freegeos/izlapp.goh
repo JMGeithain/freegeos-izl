@@ -1,0 +1,1205 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   IZL 3 fuer FreeGEOS - deutsche und englische Fassung
+ *  DATEI:     izlapp.goh  (gemeinsamer Teil von izl.goc und izlen.goc)
+ *
+ *  Oberflaeche fuer den IZL-Interpreterkern (core/). Jedes IZL-Objekt
+ *  wird aus einer Vorlage (TemplateUI) in einen eigenen Objektblock
+ *  kopiert; Knoepfe und Menuepunkte melden sich mit MSG_IZL_INVOKE.
+ *  Das Fenster richtet sich nach dem Inhalt, Meldungen erscheinen nur
+ *  bei Fehlern (oder auf Wunsch im Fenster "Meldungen").
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ *  Umlaute in Texten als Oktal-Escapes im GEOS-Zeichensatz:
+ *  \212 ae  \232 oe  \237 ue  \200 Ae  \205 Oe  \206 Ue  \247 ss
+ *
+ ***********************************************************************/
+
+@include <stdapp.goh>
+@include <Objects/vTextC.goh>
+#include <timer.h>
+#include <timedate.h>
+#include <file.h>
+#include <initfile.h>
+#include <string.h>
+#include <stdlib.h>
+#include "izl.h"
+#include "izl_int.h"
+
+#define IZL_VERSION "3.0"
+#define MAX_OPS     400     /* Zeichenbefehle je graphic-Objekt */
+
+/***********************************************************************
+ *              Klassen
+ ***********************************************************************/
+
+@class IzlProcessClass, GenProcessClass;
+    @message void MSG_IZL_INVOKE(word obj = cx);
+    @message void MSG_IZL_OPEN_SELECTED();
+    @message void MSG_IZL_OPEN_NOTIFY(word entry = cx, word flags = bp);
+    @message void MSG_IZL_RESTART();
+    @message void MSG_IZL_STOP();
+    @message void MSG_IZL_SET_TRACE(word selected = cx, word indeterminate = dx, word modified = bp);
+    @message void MSG_IZL_TICK();
+    @message void MSG_IZL_CLEAR_LOG();
+    @message void MSG_IZL_LOAD_PENDING();
+@endc
+@classdecl IzlProcessClass, neverSaved;
+
+/* Dateiauswahl eines IZL-Programms: meldet einen Doppelklick mit ihrer
+   Objektnummer an den Prozess */
+@class IzlFileSelClass, GenFileSelectorClass;
+    @instance word IFSI_index = 0;
+    @message void MSG_IZLFS_SET_INDEX(word idx = cx);
+    @message void MSG_IZLFS_NOTIFY(word entry = cx, word flags = bp);
+@endc
+@classdecl IzlFileSelClass;
+
+/***********************************************************************
+ *              Anwendung
+ ***********************************************************************/
+
+@start AppResource;
+
+@object GenApplicationClass IzlApp = {
+    GI_visMoniker = list { @IzlTextMoniker, @IzlLargeIconMoniker,
+                           @IzlSmallIconMoniker, @IzlTinyIconMoniker,
+                           @IzlMiniIconMoniker };
+    GI_comp = @IzlPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @IzlPrimary;
+}
+
+@ifdef IZL_EN
+@visMoniker IzlTextMoniker = "IZL English";
+@else
+@visMoniker IzlTextMoniker = "IZL";
+@endif
+
+@end AppResource;
+
+@start IconResource, data;
+@include "izlicon.goh"
+@include "izllogo.goh"
+@end IconResource;
+
+/***********************************************************************
+ *              Hauptfenster und Menue Datei
+ ***********************************************************************/
+
+@start Interface;
+
+@object GenPrimaryClass IzlPrimary = {
+    GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlLogDialog,
+              @IzlAboutDialog;
+    /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt */
+    HINT_SIZE_WINDOW_AS_DESIRED;
+    HINT_CENTER_WINDOW;
+}
+
+@object GenInteractionClass IzlFileMenu = {
+    GI_comp = @IzlOpenTrigger, @IzlRestartTrigger, @IzlStopTrigger,
+              @IzlToolsGroup, @IzlInfoTrigger;
+    GII_visibility = GIV_POPUP;
+    ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
+}
+
+@object GenTriggerClass IzlOpenTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "Open Program...";
+@else
+    GI_visMoniker = 'f', "Programm \232ffnen...";
+@endif
+    GI_kbdAccelerator = control 'o';
+    GTI_destination = @IzlOpenDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+@object GenTriggerClass IzlRestartTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'R', "Restart Program";
+@else
+    GI_visMoniker = 'N', "Neu starten";
+@endif
+    GI_kbdAccelerator = control 'r';
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_RESTART;
+}
+
+@object GenTriggerClass IzlStopTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Close Program";
+@else
+    GI_visMoniker = 'b', "Programm beenden";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_STOP;
+}
+
+@object GenInteractionClass IzlToolsGroup = {
+    GI_comp = @IzlTraceGroup, @IzlLogTrigger;
+}
+
+@object GenBooleanGroupClass IzlTraceGroup = {
+    GI_comp = @IzlTraceBool;
+    GBGI_destination = process;
+    GBGI_applyMsg = MSG_IZL_SET_TRACE;
+}
+
+@object GenBooleanClass IzlTraceBool = {
+@ifdef IZL_EN
+    GI_visMoniker = 'T', "Trace Statements";
+@else
+    GI_visMoniker = 'T', "Anweisungen verfolgen (Trace)";
+@endif
+    GBI_identifier = 1;
+}
+
+@object GenTriggerClass IzlLogTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'M', "Messages...";
+@else
+    GI_visMoniker = 'M', "Meldungen...";
+@endif
+    GTI_destination = @IzlLogDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+@object GenTriggerClass IzlInfoTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'A', "About IZL";
+@else
+    GI_visMoniker = 'I', "Info \237ber IZL";
+@endif
+    GTI_destination = @IzlAboutDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Hier haengen die Objekte des geladenen Programms */
+@object GenInteractionClass IzlContent = {
+    GI_comp = @IzlWelcome;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+
+@object GenGlyphClass IzlWelcome = {
+@ifdef IZL_EN
+    GI_visMoniker = "No IZL program loaded - File > Open Program...";
+@else
+    GI_visMoniker = "Kein IZL-Programm geladen - Datei > Programm \232ffnen...";
+@endif
+}
+
+/* ---------- Programm oeffnen ---------- */
+
+@object GenInteractionClass IzlOpenDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "Open IZL Program";
+@else
+    GI_visMoniker = "IZL-Programm \232ffnen";
+@endif
+    GI_comp = @IzlOpenSel, @IzlOpenOK;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+
+@object GenFileSelectorClass IzlOpenSel = {
+    GFSI_fileCriteria = FSFC_MASK_CASE_INSENSITIVE | FSFC_DIRS |
+                        FSFC_NON_GEOS_FILES;
+    GFSI_destination = process;
+    GFSI_notificationMsg = MSG_IZL_OPEN_NOTIFY;
+    ATTR_GEN_PATH_DATA = {SP_DOCUMENT, "."};
+    ATTR_GEN_FILE_SELECTOR_NAME_MASK = {"*.IZL"};
+    HINT_FILE_SELECTOR_NUMBER_OF_FILES_TO_SHOW = 10;
+}
+
+@object GenTriggerClass IzlOpenOK = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "Open";
+@else
+    GI_visMoniker = 'f', "\205ffnen";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_OPEN_SELECTED;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* ---------- Meldungen (Bernds Punkt 2: nur auf Wunsch) ---------- */
+
+@object GenInteractionClass IzlLogDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "IZL Messages";
+@else
+    GI_visMoniker = "IZL-Meldungen";
+@endif
+    GI_comp = @IzlLogText, @IzlLogClear, @IzlLogClose;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_NOT_USER_INITIATABLE;
+}
+
+@object GenTextClass IzlLogText = {
+    GI_attrs = @default | GA_READ_ONLY;
+    GTXI_attrs = @default | GTA_INIT_SCROLLING;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 60, SST_LINES_OF_TEXT | 12, 0 };
+}
+
+@object GenTriggerClass IzlLogClear = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Clear";
+@else
+    GI_visMoniker = 'L', "Leeren";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_CLEAR_LOG;
+    HINT_SEEK_REPLY_BAR;
+}
+
+@object GenTriggerClass IzlLogClose = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "OK";
+@else
+    GI_visMoniker = 'O', "OK";
+@endif
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = IC_DISMISS;
+}
+
+/* ---------- Info-Fenster wie bei Rechner und GeoMoorhuhn lite ---------- */
+
+@object GenInteractionClass IzlAboutDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "About IZL";
+@else
+    GI_visMoniker = "Info \237ber IZL";
+@endif
+    GI_comp = @IzlAboutLine1, @IzlAboutLine2, @IzlAboutLogoGlyph,
+              @IzlAboutLine4, @IzlAboutLine5, @IzlAboutLine6, @IzlAboutOK;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+@ifdef IZL_EN
+@object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.0 (English)"; }
+@object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
+@else
+@object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.0 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
+@endif
+@object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
+@object GenGlyphClass IzlAboutLine4 = { GI_visMoniker = "2026 \xa9 by M\x9allerjaner"; }
+@object GenGlyphClass IzlAboutLine5 = { GI_visMoniker = "Johannes M\x9aller, Syhra"; }
+@object GenTriggerClass IzlAboutOK = {
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+@end Interface;
+
+/***********************************************************************
+ *              Vorlagen fuer IZL-Objekte (werden kopiert)
+ ***********************************************************************/
+
+@start TemplateUI;
+
+@object GenInteractionClass TplFrame = {
+    GI_states = @default & ~GS_USABLE;
+}
+
+@object GenTriggerClass TplButton = {
+    GI_states = @default & ~GS_USABLE;
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_INVOKE;
+}
+
+@object GenGlyphClass TplLabel = {
+    GI_states = @default & ~GS_USABLE;
+}
+
+@object GenTextClass TplText = {
+    GI_states = @default & ~GS_USABLE;
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    GTXI_maxLength = 255;
+}
+
+@object GenValueClass TplValue = {
+    GI_states = @default & ~GS_USABLE;
+    GVLI_minimum = MakeWWFixed(-32768.0);
+    GVLI_maximum = MakeWWFixed(32767.0);
+}
+
+@object GenViewClass TplView = {
+    GI_states = @default & ~GS_USABLE;
+    GVI_content = process;
+    GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT
+                              | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_vertAttrs  = @default | GVDA_NO_LARGER_THAN_CONTENT
+                              | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_color = { C_WHITE, 0, 0, 0 };
+}
+
+@object IzlFileSelClass TplFileSel = {
+    GI_states = @default & ~GS_USABLE;
+    GFSI_fileCriteria = FSFC_MASK_CASE_INSENSITIVE | FSFC_DIRS |
+                        FSFC_NON_GEOS_FILES | FSFC_GEOS_NON_EXECUTABLES;
+    HINT_FILE_SELECTOR_NUMBER_OF_FILES_TO_SHOW = 6;
+}
+
+@end TemplateUI;
+
+/* Wird fuer jedes geladene Programm dupliziert */
+@start ProgResource;
+
+@object GenInteractionClass ProgRoot = {
+    GI_states = @default & ~GS_USABLE;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+
+@object GenInteractionClass ProgMenu = {
+    GI_states = @default & ~GS_USABLE;
+@ifdef IZL_EN
+    GI_visMoniker = 'P', "Program";
+@else
+    GI_visMoniker = 'P', "Programm";
+@endif
+    GII_visibility = GIV_POPUP;
+}
+
+@end ProgResource;
+
+/***********************************************************************
+ *              Zustand
+ ***********************************************************************/
+
+typedef struct {
+    byte  shape, filled, color, pad;
+    sword x, y, w, h;
+} DrawOp;
+
+typedef struct {
+    optr    ui;
+    DrawOp *ops;
+    word    nops;
+    word    dirty;
+    long    timer;      /* verbleibende Ticks, 0 = aus */
+} UiObj;
+
+static IzlInterp  *g_ip = 0;
+static UiObj      *g_obj = 0;
+static MemHandle   g_block = 0;
+static optr        g_root, g_menu;
+static word        g_menuItems = 0;
+static TimerHandle g_timerH = 0;
+static word        g_timerId = 0;
+static word        g_trace = 0;
+static DiskHandle  g_disk = 0;
+static char        g_path[PATH_BUFFER_SIZE];
+static char        g_file[FILE_LONGNAME_BUFFER_SIZE];
+
+#ifdef IZL_EN
+#define LOCALE (&izl_locale_en)
+#define T_NOFUNC  "WAV files cannot be played here: "
+#define T_SERIAL  "Serial ports are not supported yet."
+#define T_READERR "Cannot read the program file."
+#else
+#define LOCALE (&izl_locale_de)
+#define T_NOFUNC  "WAV-Dateien k\232nnen hier nicht abgespielt werden: "
+#define T_SERIAL  "Serielle Schnittstellen werden noch nicht unterst\237tzt."
+#define T_READERR "Die Programmdatei kann nicht gelesen werden."
+#endif
+
+/***********************************************************************
+ *              Hilfen
+ ***********************************************************************/
+
+#ifdef IZL_DEBUG
+void IzlDbg(const char *t)
+{
+    FileHandle f;
+    FilePushDir();
+    FileSetStandardPath(SP_DOCUMENT);
+    f = FileOpen("IZLDBG.TXT", FILE_ACCESS_RW | FILE_DENY_NONE);
+    if (!f) f = FileCreate("IZLDBG.TXT", FILE_CREATE_NO_TRUNCATE | FCF_NATIVE | FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
+    if (f) { FilePos(f, 0, FILE_POS_END); FileWrite(f, (void *)t, strlen(t), FALSE); FileWrite(f, "\r\n", 2, FALSE); FileClose(f, FALSE); }
+    FilePopDir();
+}
+#define Dbg(t) IzlDbg(t)
+#else
+#define Dbg(t)
+#endif
+
+static void LogAppend(const char *text)
+{
+    @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR(text, 0);
+    @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR("\r", 0);
+}
+
+static void ShowError(const char *text)
+{
+    UserStandardDialog((char *)0, (char *)0, (char *)0, (char *)0,
+                       (char *)text,
+                       ((CDT_ERROR << CDBF_DIALOG_TYPE_OFFSET) |
+                        (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
+}
+
+static void AddHint(optr o, word hint, void *data, word size)
+{
+    @call o::MSG_META_ADD_VAR_DATA(hint, size, data);
+}
+
+static void SetMoniker(optr o, const char *text)
+{
+    @call o::MSG_GEN_REPLACE_VIS_MONIKER_TEXT(text, VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+static void SetValue(optr o, double d)
+{
+    if (d > 32767.0) d = 32767.0;
+    if (d < -32768.0) d = -32768.0;
+    @call o::MSG_GEN_VALUE_SET_VALUE(MakeWWFixed(d), FALSE);
+}
+
+/* "C:\WORK\*.TXT" -> Ordner und Maske in eine Dateiauswahl */
+static void FileSelApply(optr fs, const char *spec)
+{
+    char dir[PATH_BUFFER_SIZE];
+    const char *mask = spec;
+    const char *p;
+    word n;
+    for (p = spec; *p; p++) if (*p == '\\' || *p == ':') mask = p + 1;
+    n = (word)(mask - spec);
+    if (n > 0 && n < sizeof dir) {
+        memcpy(dir, spec, n);
+        dir[n] = 0;
+        if (n > 1 && dir[n - 1] == '\\' && dir[n - 2] != ':') dir[n - 1] = 0;
+        @call fs::MSG_GEN_PATH_SET(dir, 0);
+    }
+    if (*mask) @call fs::MSG_GEN_FILE_SELECTOR_SET_MASK((char *)mask);
+}
+
+/* Der Kern ruft das Backend ueber Funktionszeiger auf. Unter GEOS sind
+   solche Zeiger nur fuer festen (fixed) Code gueltig - darum liegen alle
+   Backend-Funktionen in der festen Ressource IzlBackCode. */
+#pragma code_seg("IzlBackCode")
+
+/***********************************************************************
+ *              Backend fuer den Kern
+ ***********************************************************************/
+
+static void BeMessage(void *u, int level, const char *text)
+{
+    (void)u;
+    Dbg(text);
+    if (level == 2 && !g_trace) return;
+    LogAppend(text);
+    if (level == 1) ShowError(text);
+}
+
+static void BeCreate(void *u, IzlInterp *ip, int obj)
+{
+    IzlObject *o = izl_obj(ip, obj);
+    optr parent, tpl, n;
+    char text[IZL_MAX_STR];
+    CompSizeHintArgs sz;
+    (void)u;
+
+    if (o->type == IZL_O_FILE) return;
+    if (o->type == IZL_O_MENUITEM) parent = g_menu;
+    else if (o->parent >= 0 && g_obj[o->parent].ui &&
+             izl_obj(ip, o->parent)->type == IZL_O_FRAME) parent = g_obj[o->parent].ui;
+    else parent = g_root;
+
+    switch (o->type) {
+    case IZL_O_FRAME:   tpl = @TplFrame; break;
+    case IZL_O_LABEL:   tpl = @TplLabel; break;
+    case IZL_O_TEXT:    tpl = @TplText; break;
+    case IZL_O_VALUE:   tpl = @TplValue; break;
+    case IZL_O_GRAPHIC: tpl = @TplView; break;
+    case IZL_O_FILESEL: tpl = @TplFileSel; break;
+    default:            tpl = @TplButton; break;   /* button, menu_item */
+    }
+    n = @call tpl::MSG_GEN_COPY_TREE(g_block, OptrToChunk(parent), CCO_LAST);
+    g_obj[obj].ui = n;
+    izl_obj_text(ip, obj, text, sizeof text);
+
+    /* Anordnung (nur Rahmen) */
+    if (o->type == IZL_O_FRAME) {
+        if (o->flags & IZL_F_HORIZ) AddHint(n, HINT_ORIENT_CHILDREN_HORIZONTALLY, 0, 0);
+        else AddHint(n, HINT_ORIENT_CHILDREN_VERTICALLY, 0, 0);
+        if (o->flags & IZL_F_BOX) AddHint(n, HINT_DRAW_IN_BOX, 0, 0);
+        if (o->flags & IZL_F_CENTER_H) AddHint(n, HINT_CENTER_CHILDREN_HORIZONTALLY, 0, 0);
+        if (o->flags & IZL_F_CENTER_V) AddHint(n, HINT_CENTER_CHILDREN_VERTICALLY, 0, 0);
+        if (o->flags & IZL_F_TOP) AddHint(n, HINT_TOP_JUSTIFY_CHILDREN, 0, 0);
+        if (o->flags & IZL_F_BOTTOM) AddHint(n, HINT_BOTTOM_JUSTIFY_CHILDREN, 0, 0);
+        if (o->flags & IZL_F_LEFT) AddHint(n, HINT_LEFT_JUSTIFY_CHILDREN, 0, 0);
+        if (o->flags & IZL_F_RIGHT) AddHint(n, HINT_RIGHT_JUSTIFY_CHILDREN, 0, 0);
+        if (o->wrap > 0) {
+            word w = (word)o->wrap;
+            AddHint(n, HINT_WRAP_AFTER_CHILD_COUNT, &w, sizeof w);
+        }
+        if (text[0]) {
+            SetMoniker(n, text);
+            AddHint(n, HINT_PLACE_MONIKER_ABOVE, 0, 0);
+        }
+    }
+
+    /* Groesse */
+    if (o->type == IZL_O_GRAPHIC) {
+        word pw = o->pw > 0 ? o->pw : 100, ph = o->ph > 0 ? o->ph : 100;
+        sz.CSHA_width = SST_PIXELS | pw;
+        sz.CSHA_height = SST_PIXELS | ph;
+        sz.CSHA_count = 0;
+        AddHint(n, HINT_FIXED_SIZE, &sz, sizeof sz);
+        @call n::MSG_GEN_VIEW_SET_DOC_BOUNDS((sdword)ph, (sdword)pw, 0, 0);
+    } else if (o->pw > 0 || o->ph > 0) {
+        sz.CSHA_width = o->pw > 0 ? (SST_PIXELS | o->pw) : 0;
+        sz.CSHA_height = o->ph > 0 ? (SST_PIXELS | o->ph) : 0;
+        sz.CSHA_count = 0;
+        AddHint(n, HINT_FIXED_SIZE, &sz, sizeof sz);
+    } else if (o->cw > 0 || o->ch > 0) {
+        sz.CSHA_width = o->cw > 0 ? (SST_AVG_CHAR_WIDTHS | o->cw) : 0;
+        sz.CSHA_height = o->ch > 0 ? (SST_LINES_OF_TEXT | o->ch) : 0;
+        sz.CSHA_count = 0;
+        AddHint(n, HINT_FIXED_SIZE, &sz, sizeof sz);
+    }
+
+    /* Inhalt */
+    switch (o->type) {
+    case IZL_O_BUTTON: case IZL_O_MENUITEM: {
+        word data = (word)obj;
+        SetMoniker(n, text[0] ? text : (o->type == IZL_O_MENUITEM ?
+                   ip->syms[o->sym].name : " "));
+        AddHint(n, ATTR_GEN_TRIGGER_ACTION_DATA, &data, sizeof data);
+        if (o->type == IZL_O_MENUITEM) g_menuItems++;
+        break;
+    }
+    case IZL_O_LABEL:
+        SetMoniker(n, text[0] ? text : " ");
+        break;
+    case IZL_O_TEXT:
+        if (o->ch > 1) @call n::MSG_GEN_TEXT_SET_ATTRS(0, GTA_SINGLE_LINE_TEXT);
+        @call n::MSG_VIS_TEXT_REPLACE_ALL_PTR(text, 0);
+        break;
+    case IZL_O_VALUE:
+        SetValue(n, o->content.type == IZL_T_NUM ? o->content.num : 0.0);
+        break;
+    case IZL_O_FILESEL:
+        @call n::MSG_IZLFS_SET_INDEX((word)obj);
+        @call n::MSG_GEN_FILE_SELECTOR_SET_ACTION(n, MSG_IZLFS_NOTIFY);
+        if (text[0]) FileSelApply(n, text);
+        break;
+    }
+    if (o->visible) @call n::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+static void BeUpdate(void *u, IzlInterp *ip, int obj)
+{
+    IzlObject *o = izl_obj(ip, obj);
+    optr n = g_obj[obj].ui;
+    char text[IZL_MAX_STR];
+    (void)u;
+    if (!n) return;
+    izl_obj_text(ip, obj, text, sizeof text);
+    Dbg("update"); Dbg(text);
+    switch (o->type) {
+    case IZL_O_BUTTON: case IZL_O_MENUITEM: case IZL_O_LABEL: case IZL_O_FRAME:
+        SetMoniker(n, text[0] ? text : " ");
+        break;
+    case IZL_O_TEXT:
+        @call n::MSG_VIS_TEXT_REPLACE_ALL_PTR(text, 0);
+        break;
+    case IZL_O_VALUE:
+        SetValue(n, o->content.type == IZL_T_NUM ? o->content.num : 0.0);
+        break;
+    case IZL_O_FILESEL:
+        FileSelApply(n, text);
+        break;
+    }
+}
+
+static void BeVisible(void *u, IzlInterp *ip, int obj, int on)
+{
+    optr n = g_obj[obj].ui;
+    (void)u; (void)ip;
+    if (!n) return;
+    if (on) @call n::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    else @call n::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+static void BeMove(void *u, IzlInterp *ip, int obj)
+{
+    /* Generische Oberflaeche: Objekte werden angeordnet, nicht frei
+       verschoben. move wird deshalb ignoriert. */
+    (void)u; (void)ip; (void)obj;
+}
+
+static int BeRead(void *u, IzlInterp *ip, int obj, char *buf, int max)
+{
+    IzlObject *o = izl_obj(ip, obj);
+    optr n = g_obj[obj].ui;
+    (void)u;
+    Dbg("read");
+    if (!n) return 0;
+    switch (o->type) {
+    case IZL_O_TEXT: {
+        dword size = @call n::MSG_VIS_TEXT_GET_TEXT_SIZE();
+        char *tmp = (char *)malloc((word)size + 1);
+        Dbg("read text");
+        if (!tmp) return 0;
+        @call n::MSG_VIS_TEXT_GET_ALL_PTR(tmp);
+        tmp[size] = 0;
+        Dbg(tmp);
+        izl_strlcpy(buf, tmp, max);
+        free(tmp);
+        return 1;
+    }
+    case IZL_O_VALUE: {
+        WWFixedAsDWord v = @call n::MSG_GEN_VALUE_GET_VALUE();
+        double d = (double)(sword)(v >> 16) + (double)(v & 0xffff) / 65536.0;
+        izl_num_to_str(d, buf, -1, 0);
+        return 1;
+    }
+    case IZL_O_FILESEL: {
+        char path[PATH_BUFFER_SIZE];
+        char name[FILE_LONGNAME_BUFFER_SIZE];
+        DiskHandle disk;
+        name[0] = 0;
+        @call n::MSG_GEN_FILE_SELECTOR_GET_SELECTION(name);
+        if (!@call n::MSG_GEN_PATH_GET(path, sizeof path)) {
+            disk = @call n::MSG_GEN_PATH_GET_DISK_HANDLE();
+            FileSetCurrentPath(disk, path);
+        }
+        izl_strlcpy(buf, name, max);
+        return 1;
+    }
+    }
+    return 0;
+}
+
+static void BeDraw(void *u, IzlInterp *ip, int obj, int shape, int filled,
+                   int x, int y, int w, int h)
+{
+    IzlObject *o = izl_obj(ip, obj);
+    UiObj *g = &g_obj[obj];
+    DrawOp *op;
+    (void)u;
+    if (!g->ops) {
+        g->ops = (DrawOp *)malloc(sizeof(DrawOp) * MAX_OPS);
+        if (!g->ops) return;
+        g->nops = 0;
+    }
+    /* Flaeche ganz uebermalt: alte Befehle werden unsichtbar */
+    if (filled && shape == 1 && x <= 0 && y <= 0 &&
+        x + w >= (o->pw > 0 ? o->pw : 100) && y + h >= (o->ph > 0 ? o->ph : 100))
+        g->nops = 0;
+    if (g->nops >= MAX_OPS) {
+        memmove(g->ops, g->ops + MAX_OPS / 2, sizeof(DrawOp) * (MAX_OPS - MAX_OPS / 2));
+        g->nops = MAX_OPS - MAX_OPS / 2;
+    }
+    op = &g->ops[g->nops++];
+    op->shape = (byte)shape;
+    op->filled = (byte)filled;
+    op->color = (byte)((filled ? o->fillcolor : o->pencolor) & 15);
+    op->x = (sword)x; op->y = (sword)y; op->w = (sword)w; op->h = (sword)h;
+    g->dirty = 1;
+}
+
+static void StartTicker(void)
+{
+    if (!g_timerH)
+        g_timerH = TimerStart(TIMER_EVENT_CONTINUAL,
+                              ConstructOptr(GeodeGetProcessHandle(), 0),
+                              1, MSG_IZL_TICK, 1, &g_timerId);
+}
+
+static void StopTicker(void)
+{
+    if (g_timerH) { TimerStop(g_timerH, g_timerId); g_timerH = 0; }
+}
+
+static void BeTimer(void *u, IzlInterp *ip, int obj, long ticks)
+{
+    (void)u; (void)ip;
+    g_obj[obj].timer = ticks < 1 ? 1 : ticks;
+    StartTicker();
+}
+
+static void BePlay(void *u, const char *what, int sys)
+{
+    static const char *names[] = { "error", "warning", "notify", "no_input",
+                                   "key_click", "alarm" };
+    static const StandardSoundType types[] = { SST_ERROR, SST_WARNING, SST_NOTIFY,
+                                   SST_NO_INPUT, SST_KEY_CLICK, SST_ALARM };
+    int i;
+    (void)u;
+    if (sys) {
+        for (i = 0; i < 6; i++)
+            if (!izl_stricmp(names[i], what)) { UserStandardSound(types[i]); return; }
+    }
+    {
+        char m[200];
+        izl_strlcpy(m, T_NOFUNC, sizeof m);
+        izl_strlcpy(m + strlen(m), what, sizeof m - strlen(m));
+        LogAppend(m);
+    }
+}
+
+/* ---- Dateien ---- */
+
+static void *BeFOpen(void *u, const char *name, int *err)
+{
+    FileHandle fh;
+    (void)u;
+    if ((name[0] == 'c' || name[0] == 'C') && (name[1] == 'o' || name[1] == 'O') &&
+        (name[2] == 'm' || name[2] == 'M') && name[3] >= '1' && name[3] <= '8') {
+        LogAppend(T_SERIAL);
+        *err = 2;
+        return 0;
+    }
+    fh = FileOpen(name, FILE_ACCESS_RW | FILE_DENY_NONE);
+    if (!fh)
+        fh = FileCreate(name, FILE_CREATE_NO_TRUNCATE | FCF_NATIVE |
+                        FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
+    *err = fh ? 0 : (int)ThreadGetError();
+    if (!fh && !*err) *err = 2;
+    return fh ? (void *)(dword)fh : 0;
+}
+
+static void BeFClose(void *u, void *fh)
+{
+    (void)u;
+    FileClose((FileHandle)(dword)fh, FALSE);
+}
+
+static long BeFRead(void *u, void *fh, void *buf, long n)
+{
+    (void)u;
+    return (long)FileRead((FileHandle)(dword)fh, buf, (word)n, FALSE);
+}
+
+static long BeFWrite(void *u, void *fh, const void *buf, long n)
+{
+    (void)u;
+    return (long)FileWrite((FileHandle)(dword)fh, (void *)buf, (word)n, FALSE);
+}
+
+static int BeFSeek(void *u, void *fh, long off, int whence)
+{
+    (void)u;
+    FilePos((FileHandle)(dword)fh, off,
+            whence == 0 ? FILE_POS_START : (whence == 1 ? FILE_POS_RELATIVE : FILE_POS_END));
+    return 0;
+}
+
+static int BeFCopy(void *u, const char *a, const char *b)
+{
+    (void)u;
+    return (int)FileCopy(a, b, 0, 0);
+}
+
+static int BeFRename(void *u, const char *a, const char *b)
+{
+    (void)u;
+    return (int)FileRename(a, b);
+}
+
+static int BeFDelete(void *u, const char *a)
+{
+    (void)u;
+    return (int)FileDelete(a);
+}
+
+static int BeSetDir(void *u, const char *dir, char *out, int max)
+{
+    (void)u;
+    Dbg("setdir in");
+    if (dir && *dir && !FileSetCurrentPath(0, dir)) return 3;
+    out[0] = 0;
+    Dbg("setdir get");
+    FileGetCurrentPath(out, (word)max);
+    Dbg("setdir out");
+    return 0;
+}
+
+static double BeNow(void *u)
+{
+    TimerDateAndTime t;
+    (void)u;
+    TimerGetDateAndTime(&t);
+    return (izl_date_serial((long)t.TDAT_year, t.TDAT_month, t.TDAT_day) - 1.0) * 86400.0
+           + t.TDAT_hours * 3600.0 + t.TDAT_minutes * 60.0 + t.TDAT_seconds;
+}
+
+#pragma code_seg()
+
+/***********************************************************************
+ *              Programm laden und entladen
+ ***********************************************************************/
+
+static void FlushRedraw(void)
+{
+    int i, n;
+    if (!g_ip) return;
+    n = izl_obj_count(g_ip);
+    for (i = 0; i < n; i++)
+        if (g_obj[i].dirty && g_obj[i].ui) {
+            g_obj[i].dirty = 0;
+            @send g_obj[i].ui::MSG_GEN_VIEW_REDRAW_CONTENT();
+        }
+}
+
+static void ShowWelcome(Boolean on)
+{
+    if (on) {
+        @call IzlWelcome::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    } else
+        @call IzlWelcome::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+static void UnloadProgram(void)
+{
+    int i;
+    StopTicker();
+    if (g_ip) { izl_free(g_ip); g_ip = 0; }
+    if (g_obj) {
+        for (i = 0; i < IZL_MAX_OBJS; i++) if (g_obj[i].ops) free(g_obj[i].ops);
+        memset(g_obj, 0, sizeof(UiObj) * IZL_MAX_OBJS);
+    }
+    if (g_block) {
+        @call g_root::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call IzlContent::MSG_GEN_REMOVE_CHILD(g_root, 0);
+        @call g_menu::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call IzlPrimary::MSG_GEN_REMOVE_CHILD(g_menu, 0);
+        @send g_root::MSG_META_BLOCK_FREE();
+        g_block = 0;
+    }
+    g_menuItems = 0;
+}
+
+static void LoadProgram(DiskHandle disk, const char *path, const char *file)
+{
+    static IzlBackend be;
+    FileHandle fh;
+    dword size;
+    char *src;
+
+    Dbg("load start"); Dbg(path); Dbg(file);
+    UnloadProgram();
+    Dbg("unloaded");
+    if (!g_obj) {
+        g_obj = (UiObj *)malloc(sizeof(UiObj) * IZL_MAX_OBJS);
+        if (!g_obj) return;
+        memset(g_obj, 0, sizeof(UiObj) * IZL_MAX_OBJS);
+    }
+    if (path != g_path) izl_strlcpy(g_path, path, sizeof g_path);
+    if (file != g_file) izl_strlcpy(g_file, file, sizeof g_file);
+    g_disk = disk;
+
+    /* Programmordner wird aktueller Ordner (Dateien des Programms) */
+    FileSetCurrentPath(disk, g_path);
+    Dbg("setpath done");
+    fh = FileOpen(g_file, FILE_ACCESS_R | FILE_DENY_W);
+    Dbg(fh ? "opened" : "open failed");
+    if (!fh) { ShowError(T_READERR); ShowWelcome(TRUE); return; }
+    size = FileSize(fh);
+    if (size > 60000L) size = 60000L;
+    src = (char *)malloc((word)size + 1);
+    if (!src) { FileClose(fh, FALSE); ShowError(T_READERR); return; }
+    FileRead(fh, src, (word)size, FALSE);
+    src[size] = 0;
+    FileClose(fh, FALSE);
+
+    Dbg("read ok");
+    /* Der neue Block muss vom UI-Thread bedient werden, wie seine Eltern
+       (sonst laufen Teile des Objektbaums im Prozess-Thread: KR-09). */
+    g_block = ObjDuplicateResource(OptrToHandle(@ProgRoot), 0,
+                  (ThreadHandle)MemGetInfo(OptrToHandle(@IzlContent), MGIT_EXEC_THREAD));
+    g_root = ConstructOptr(g_block, OptrToChunk(@ProgRoot));
+    g_menu = ConstructOptr(g_block, OptrToChunk(@ProgMenu));
+    @call IzlContent::MSG_GEN_ADD_CHILD(g_root, CCO_LAST);
+    @call IzlPrimary::MSG_GEN_ADD_CHILD(g_menu, CCO_LAST);
+    Dbg("tree added");
+    ShowWelcome(FALSE);
+
+    memset(&be, 0, sizeof be);
+    be.message = BeMessage; be.create = BeCreate; be.update = BeUpdate;
+    be.visible = BeVisible; be.moveobj = BeMove; be.readobj = BeRead;
+    be.draw = BeDraw; be.timer = BeTimer; be.play = BePlay;
+    be.fopen_ = BeFOpen; be.fclose_ = BeFClose; be.fread_ = BeFRead;
+    be.fwrite_ = BeFWrite; be.fseek_ = BeFSeek; be.fcopy = BeFCopy;
+    be.frename = BeFRename; be.fdelete = BeFDelete; be.setdir = BeSetDir;
+    be.now = BeNow;
+
+    g_ip = izl_new(&be, LOCALE);
+    if (!g_ip) { free(src); UnloadProgram(); ShowWelcome(TRUE); return; }
+#ifdef IZL_DEBUG
+    g_trace = 1;
+#endif
+    izl_set_trace(g_ip, g_trace);
+    Dbg("izl_new ok");
+    if (izl_load(g_ip, src, g_file)) {
+        free(src);
+        UnloadProgram();
+        ShowWelcome(TRUE);
+        return;
+    }
+    free(src);
+    Dbg("loaded");
+    @call g_root::MSG_GEN_SET_USABLE(VUM_NOW);
+    if (g_menuItems) @call g_menu::MSG_GEN_SET_USABLE(VUM_NOW);
+    @send IzlPrimary::MSG_GEN_RESET_TO_INITIAL_SIZE(VUM_DELAYED_VIA_UI_QUEUE);
+    Dbg("usable");
+    izl_start(g_ip);
+    Dbg("started");
+    FlushRedraw();
+}
+
+/* "C:\IZL\TEST.IZL" in Ordner und Name zerlegen und laden */
+static void LoadFullPath(DiskHandle disk, char *full)
+{
+    char *p, *name = full;
+    for (p = full; *p; p++) if (*p == '\\') name = p + 1;
+    if (name != full) {
+        name[-1] = 0;
+        LoadProgram(disk, full[0] ? full : "\\", name);
+    } else
+        LoadProgram(disk, ".", name);
+}
+
+/***********************************************************************
+ *              Methoden
+ ***********************************************************************/
+
+@method IzlProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
+{
+    char buf[PATH_BUFFER_SIZE];
+    word size;
+    AppLaunchBlock *alb;
+
+    @callsuper();
+    Dbg("open app");
+
+    /* [IZL] IZL_DIR = Startordner der Dateiauswahl */
+    if (!InitFileReadStringBuffer("IZL", "IZL_DIR", buf, sizeof buf, &size) && size)
+        @call IzlOpenSel::MSG_GEN_PATH_SET(buf, 0);
+
+    /* Doppelklick auf eine .IZL-Datei im GeoManager */
+    if ((attachFlags & AAF_DATA_FILE_PASSED) && launchBlock) {
+        alb = (AppLaunchBlock *)MemLock(launchBlock);
+        if (alb->ALB_dataFile[0]) {
+            izl_strlcpy(g_path, alb->ALB_path, sizeof g_path);
+            izl_strlcpy(g_file, alb->ALB_dataFile, sizeof g_file);
+            g_disk = alb->ALB_diskHandle;
+            MemUnlock(launchBlock);
+            /* erst laden, wenn die Anwendung ganz gestartet ist */
+            @send, forceQueue process::MSG_IZL_LOAD_PENDING();
+            return;
+        }
+        MemUnlock(launchBlock);
+    }
+    /* [IZL] autostart = C:\PFAD\PROG.IZL (z.B. fuer Vorfuehrungen) */
+    if (!InitFileReadStringBuffer("IZL", "autostart", buf, sizeof buf, &size) && size) {
+        char *p, *name = buf;
+        for (p = buf; *p; p++) if (*p == '\\') name = p + 1;
+        izl_strlcpy(g_file, name, sizeof g_file);
+        if (name != buf) name[-1] = 0;
+        izl_strlcpy(g_path, buf, sizeof g_path);
+        g_disk = 0;
+        @send, forceQueue process::MSG_IZL_LOAD_PENDING();
+    }
+}
+
+#ifdef IZL_DEBUG
+/* Testskript (nur Testfassung): [IZL] script = C:\PFAD\X.SCR
+   Zeilen: "type NAME TEXT" oder "click NAME" oder "click NAME[i]" */
+static void RunScript(void)
+{
+    char buf[PATH_BUFFER_SIZE], *src, *line, *next;
+    word size;
+    FileHandle fh;
+    dword fsz;
+    if (InitFileReadStringBuffer("IZL", "script", buf, sizeof buf, &size) || !size) return;
+    fh = FileOpen(buf, FILE_ACCESS_R | FILE_DENY_NONE);
+    if (!fh) { Dbg("script open failed"); return; }
+    fsz = FileSize(fh);
+    src = (char *)malloc((word)fsz + 1);
+    FileRead(fh, src, (word)fsz, FALSE);
+    src[fsz] = 0;
+    FileClose(fh, FALSE);
+    for (line = src; line && *line && g_ip; line = next) {
+        char name[40], *p, *rest;
+        int idx = -1, n = 0, obj;
+        next = line;
+        while (*next && *next != '\r' && *next != '\n') next++;
+        while (*next == '\r' || *next == '\n') *next++ = 0;
+        Dbg(line);
+        p = line;
+        while (*p && *p != ' ') p++;
+        if (*p) *p++ = 0;
+        rest = p;
+        while (*rest && *rest != ' ' && n < 39) {
+            if (*rest == '[') { idx = atoi(rest + 1); while (*rest && *rest != ' ') rest++; break; }
+            name[n++] = *rest++;
+        }
+        name[n] = 0;
+        if (*rest == ' ') rest++;
+        obj = izl_find_obj(g_ip, name, idx);
+        if (obj < 0 || !g_obj[obj].ui) { Dbg("  no such object"); continue; }
+        if (!strcmp(line, "type")) {
+            if (izl_obj(g_ip, obj)->type == IZL_O_VALUE) {
+                double d = 0;
+                izl_str_to_num(rest, &d, LOCALE);
+                SetValue(g_obj[obj].ui, d);
+            } else
+                @call g_obj[obj].ui::MSG_VIS_TEXT_REPLACE_ALL_PTR(rest, 0);
+        } else if (!strcmp(line, "click")) {
+            izl_invoke(g_ip, obj);
+            FlushRedraw();
+        }
+    }
+    free(src);
+}
+#else
+#define RunScript()
+#endif
+
+@method IzlProcessClass, MSG_IZL_LOAD_PENDING
+{
+    if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
+    RunScript();
+}
+
+@method IzlProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
+{
+    UnloadProgram();
+    if (g_obj) { free(g_obj); g_obj = 0; }
+    return @callsuper();
+}
+
+@method IzlProcessClass, MSG_IZL_INVOKE
+{
+    if (!g_ip) return;
+    izl_invoke(g_ip, (int)obj);
+    FlushRedraw();
+}
+
+@method IzlProcessClass, MSG_IZL_TICK
+{
+    int i, n, any = 0;
+    if (!g_ip) { StopTicker(); return; }
+    n = izl_obj_count(g_ip);
+    for (i = 0; i < n && g_ip; i++) {
+        if (g_obj[i].timer > 0) {
+            if (--g_obj[i].timer == 0) izl_timer_fired(g_ip, i);
+            else any = 1;
+        }
+    }
+    for (i = 0; i < n; i++) if (g_obj[i].timer > 0) any = 1;
+    if (!any) StopTicker();
+    FlushRedraw();
+}
+
+@method IzlProcessClass, MSG_IZL_OPEN_SELECTED
+{
+    char full[PATH_BUFFER_SIZE + FILE_LONGNAME_BUFFER_SIZE];
+    dword r = @call IzlOpenSel::MSG_GEN_FILE_SELECTOR_GET_FULL_SELECTION_PATH(full);
+    word flags = GFS_GET_ENTRY_FLAGS(r);
+    if (GFS_GET_ENTRY_TYPE(flags) != GFSET_FILE) return;
+    LoadFullPath(GFS_GET_FULL_SELECTION_PATH_DISK_HANDLE(r), full);
+}
+
+@method IzlProcessClass, MSG_IZL_OPEN_NOTIFY
+{
+    if ((flags & GFSEF_OPEN) && GFS_GET_ENTRY_TYPE(flags) == GFSET_FILE) {
+        @call IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        @call process::MSG_IZL_OPEN_SELECTED();
+    }
+}
+
+@method IzlProcessClass, MSG_IZL_RESTART
+{
+    if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
+}
+
+@method IzlProcessClass, MSG_IZL_STOP
+{
+    UnloadProgram();
+    g_file[0] = 0;
+    ShowWelcome(TRUE);
+    @send IzlPrimary::MSG_GEN_RESET_TO_INITIAL_SIZE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+@method IzlProcessClass, MSG_IZL_SET_TRACE
+{
+    g_trace = (selected & 1) ? 1 : 0;
+    if (g_ip) izl_set_trace(g_ip, g_trace);
+    if (g_trace) @call IzlLogDialog::MSG_GEN_INTERACTION_INITIATE();
+}
+
+@method IzlProcessClass, MSG_IZL_CLEAR_LOG
+{
+    @call IzlLogText::MSG_VIS_TEXT_REPLACE_ALL_PTR("", 0);
+}
+
+/* Zeichenflaechen neu zeichnen */
+@method IzlProcessClass, MSG_META_EXPOSED
+{
+    GStateHandle gs;
+    int i, n, k;
+    UiObj *g = 0;
+
+    gs = GrCreateState(win);
+    GrBeginUpdate(gs);
+    if (g_ip) {
+        n = izl_obj_count(g_ip);
+        for (i = 0; i < n; i++)
+            if (g_obj[i].ui && izl_obj(g_ip, i)->type == IZL_O_GRAPHIC &&
+                @call g_obj[i].ui::MSG_GEN_VIEW_GET_WINDOW() == win) { g = &g_obj[i]; break; }
+    }
+    if (g && g->ops) {
+        for (k = 0; k < (int)g->nops; k++) {
+            DrawOp *op = &g->ops[k];
+            sword x1 = op->x, y1 = op->y, x2 = op->x + op->w, y2 = op->y + op->h;
+            if (op->shape != 0) {
+                if (x2 < x1) { sword t = x1; x1 = x2; x2 = t; }
+                if (y2 < y1) { sword t = y1; y1 = y2; y2 = t; }
+            }
+            if (op->filled) GrSetAreaColor(gs, CF_INDEX, op->color, 0, 0);
+            else GrSetLineColor(gs, CF_INDEX, op->color, 0, 0);
+            switch (op->shape) {
+            case 0: GrDrawLine(gs, x1, y1, x2, y2); break;
+            case 1: if (op->filled) GrFillRect(gs, x1, y1, x2, y2);
+                    else GrDrawRect(gs, x1, y1, x2, y2); break;
+            case 2: if (op->filled) GrFillEllipse(gs, x1, y1, x2, y2);
+                    else GrDrawEllipse(gs, x1, y1, x2, y2); break;
+            }
+        }
+    }
+    GrEndUpdate(gs);
+    GrDestroyState(gs);
+}
+
+/* ---- Dateiauswahl in IZL-Programmen ---- */
+
+@method IzlFileSelClass, MSG_IZLFS_SET_INDEX
+{
+    pself->IFSI_index = idx;
+}
+
+@method IzlFileSelClass, MSG_IZLFS_NOTIFY
+{
+    if ((flags & GFSEF_OPEN) && GFS_GET_ENTRY_TYPE(flags) == GFSET_FILE)
+        @send process::MSG_IZL_INVOKE(pself->IFSI_index);
+}

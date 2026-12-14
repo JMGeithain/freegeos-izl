@@ -1,7 +1,7 @@
 # IZL 3 - Kern und Kommandozeilen-Host fuer Linux/WSL
 CC ?= gcc
 CFLAGS ?= -std=c89 -pedantic -Wall -Wextra -O2 -g
-CORE = core/izl.c core/izl_expr.c core/izl_func.c core/izl_util.c
+CORE = core/izl_run.c core/izl_expr.c core/izl_func.c core/izl_util.c
 
 all: build/izlhost
 

@@ -67,19 +67,41 @@ typedef struct {
     short jump;
 } Stmt;
 
+#ifndef IZL_ARGMAX
 #define IZL_ARGMAX 256
+#endif
+#ifndef IZL_MAX_STEPS
+#define IZL_MAX_STEPS 500000L   /* je Ereignis, schuetzt vor Endlosschleifen */
+#endif
+
+/* Mathematik: unter FreeGEOS ist log() der Zehnerlogarithmus (FloatLog),
+   der natuerliche heisst dort ln(). */
+#ifdef __GEOS__
+#include <math.h>
+extern double _pascal ln(double __x);
+#pragma aux (GEOS_DOUBLE_RET) ln;
+#define IZL_LN(x)    ln(x)
+#define IZL_LOG10(x) log10(x)
+#else
+#define IZL_LN(x)    log(x)
+#define IZL_LOG10(x) log10(x)
+#endif
+double  izl_pow(double x, double y);
+double  izl_atan2(double y, double x);
 
 struct IzlInterp {
     IzlBackend be;
     IzlLocale  loc;
-    Sym     syms[IZL_MAX_SYMS];
+    /* Tabellen einzeln angelegt: unter 16 Bit muss jede unter 64 KB bleiben */
+    Sym    *syms;
     int     nsyms;
-    IzlObject objs[IZL_MAX_OBJS];
+    IzlObject *objs;
     int     nobjs;
-    Node    nodes[IZL_MAX_NODES];
+    Node   *nodes;
     int     nnodes;
-    Stmt    stmts[IZL_MAX_STMTS];
+    Stmt   *stmts;
     int     nstmts;
+    long    steps;          /* Anweisungen bis zum Abbruch (Endlosschleife) */
 
     /* Laden */
     const char *src;
@@ -110,6 +132,13 @@ struct IzlInterp {
     IzlLocale numloc;
     int     evalde;         /* EVAL-Text im deutschen Format (";" und ",") */
 };
+
+#ifdef IZL_DEBUG
+void IzlDbg(const char *t);
+#define IZLDBG(t) IzlDbg(t)
+#else
+#define IZLDBG(t)
+#endif
 
 /* izl_util.c */
 void   *izl_alloc(unsigned n);

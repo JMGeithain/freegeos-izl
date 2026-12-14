@@ -1,4 +1,4 @@
-# IZL 3 for GeoWorks – new German and English edition
+# IZL 3 for FreeGEOS – new German and English edition
 
 [Deutsch](README.md) · Analysis (German): [docs/ANALYSE.md](docs/ANALYSE.md)
 
@@ -17,15 +17,24 @@ This project re-implements IZL, compatible with IZL 2.0 programs, but:
 * **Localized display.** The German edition shows `3,5` and `1.234,50` and
   accepts input such as `1.234,5`; the English edition keeps `3.5`.
   `numbers neutral;` restores the exact IZL 2.0 behaviour.
-* Window sized to its content and no status window at start-up
-  (GEOS front end, stage 2).
+* Window sized to its content and no status window at start-up.
+
+## FreeGEOS
+
+Copy `freegeos/fertig/izlen.geo` (English, "IZL English") or
+`freegeos/fertig/izl.geo` (German) to `WORLD`, start it and use
+*File > Open Program…* (Ctrl+O). Program menu items appear in the
+*Program* menu. Build instructions (German): `freegeos/BAUEN.md`.
+
+![English edition](bilder/02-mwst-englisch.png)
 
 ## Status
 
-Stage 1 is done: the interpreter core (`core/`, plain C89) with all IZL 2.0
-statements, objects and built-in functions, plus a command-line host for
-testing. All 17 sample programs from the original packages load without
-errors. Stage 2 is the GEOS application for GeoWorks 1.x.
+Version 3.0 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+The interpreter core (`core/`, plain C89) has all IZL 2.0 statements,
+objects and built-in functions and is tested on Linux with a command-line
+host. Not yet supported: `move`/`position`, serial ports, WAV files, old
+`.IZT` token files.
 
 ```sh
 make && make test

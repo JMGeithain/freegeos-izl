@@ -644,8 +644,21 @@ static int func_statement(IzlInterp *ip, const char *w)
 
 IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
 {
-    IzlInterp *ip = (IzlInterp *)izl_alloc(sizeof(IzlInterp));
+    IzlInterp *ip;
+    IZLDBG("new 1");
+    ip = (IzlInterp *)izl_alloc(sizeof(IzlInterp));
+    IZLDBG("new 2");
     if (!ip) return 0;
+    ip->syms = (Sym *)izl_alloc(sizeof(Sym) * IZL_MAX_SYMS);
+    ip->objs = (IzlObject *)izl_alloc(sizeof(IzlObject) * IZL_MAX_OBJS);
+    ip->nodes = (Node *)izl_alloc(sizeof(Node) * IZL_MAX_NODES);
+    ip->stmts = (Stmt *)izl_alloc(sizeof(Stmt) * IZL_MAX_STMTS);
+    IZLDBG("new 3");
+    if (!ip->syms || !ip->objs || !ip->nodes || !ip->stmts) {
+        izl_mfree(ip->syms); izl_mfree(ip->objs); izl_mfree(ip->nodes); izl_mfree(ip->stmts);
+        izl_mfree(ip);
+        return 0;
+    }
     ip->be = *be;
     ip->loc = loc ? *loc : izl_locale_en;
     ip->numloc = ip->loc;
@@ -654,7 +667,9 @@ IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
     ip->curobj = -1;
     ip->curfunc = -1;
     ip->rnd = 20261214UL;
+    IZLDBG("new 4");
     if (ip->be.setdir) ip->be.setdir(ip->be.user, 0, ip->curdir, sizeof ip->curdir);
+    IZLDBG("new 5");
     return ip;
 }
 
@@ -673,6 +688,7 @@ void izl_free(IzlInterp *ip)
         if (s->bytes) izl_mfree(s->bytes);
     }
     for (i = 0; i < ip->nnodes; i++) if (ip->nodes[i].str) izl_mfree(ip->nodes[i].str);
+    izl_mfree(ip->syms); izl_mfree(ip->objs); izl_mfree(ip->nodes); izl_mfree(ip->stmts);
     izl_mfree(ip);
 }
 
@@ -1005,6 +1021,11 @@ static int exec(IzlInterp *ip, int pc)
         Stmt *st = &ip->stmts[pc];
         int obj = -1;
         ip->line = st->line;
+        if (--ip->steps < 0) {
+            izl_err(ip, DE ? "Programm l\212uft zu lange (Endlosschleife?) und wurde abgebrochen"
+                           : "Program runs too long (endless loop?) and was stopped", 0, 0);
+            return 0;
+        }
         if (ip->trace) {
             static const char *kn[] = { "nop", "assign", "if", "else", "end_if", "while", "end_while",
                 "call", "get", "put", "append", "hide", "show", "set", "draw", "fill", "move", "timer",
@@ -1277,6 +1298,7 @@ int izl_start(IzlInterp *ip)
     if (fs >= 0 && ip->syms[fs].fstart >= 0) {
         ip->invoker = -1;
         ip->haserr = 0;
+        ip->steps = IZL_MAX_STEPS;
         run_function(ip, fs);
         ip->line = 0;
         return ip->haserr;
@@ -1301,6 +1323,7 @@ int izl_invoke(IzlInterp *ip, int obj)
     save = ip->invoker;
     ip->invoker = obj;
     ip->haserr = 0;
+    ip->steps = IZL_MAX_STEPS;
     run_function(ip, fs);
     ip->invoker = save;
     ip->line = 0;
