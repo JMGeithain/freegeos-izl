@@ -25,6 +25,8 @@
 #include <initfile.h>
 #include <system.h>
 #include <string.h>
+#include <localize.h>
+@include <iacp.goh>
 #include <stdlib.h>
 #include "izl.h"
 #include "izl_int.h"
@@ -47,6 +49,7 @@
     @message void MSG_IZL_CLEAR_LOG();
     @message void MSG_IZL_LOAD_PENDING();
     @message void MSG_IZL_TESTOPEN();
+    @message void MSG_IZL_NEW_CREATE();
 @endc
 @classdecl IzlProcessClass, neverSaved;
 
@@ -93,18 +96,31 @@
 @start Interface;
 
 @object GenPrimaryClass IzlPrimary = {
-    GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlLogDialog,
-              @IzlAboutDialog;
+    GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlNewDialog,
+              @IzlLogDialog, @IzlAboutDialog;
     /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt */
     HINT_SIZE_WINDOW_AS_DESIRED;
     HINT_CENTER_WINDOW;
 }
 
 @object GenInteractionClass IzlFileMenu = {
-    GI_comp = @IzlOpenTrigger, @IzlRestartTrigger, @IzlStopTrigger,
+    GI_comp = @IzlNewTrigger, @IzlOpenTrigger, @IzlRestartTrigger, @IzlStopTrigger,
               @IzlToolsGroup, @IzlInfoTrigger;
     GII_visibility = GIV_POPUP;
     ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
+}
+
+/* Datei > Neues Programm: fragt nach einem Namen (Dialog IzlNewDialog) */
+@object GenTriggerClass IzlNewTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'N', "New Program...";
+@else
+    GI_visMoniker = 'N', "Neues Programm...";
+@endif
+    GI_kbdAccelerator = control 'n';
+    GTI_destination = @IzlNewDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
 }
 
 @object GenTriggerClass IzlOpenTrigger = {
@@ -229,6 +245,65 @@
     GTI_destination = process;
     GTI_actionMsg = MSG_IZL_OPEN_SELECTED;
     GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* ---------- Neues Programm anlegen ----------
+   Der Dialog fragt nur nach dem Dateinamen (8 Zeichen, DOS-Regeln).
+   "Anlegen" schickt MSG_IZL_NEW_CREATE an den Prozess; der legt die Datei
+   in DOCUMENT\IZL-APPS an, laedt sie und oeffnet sie im Text-Editor.
+   Der Dialog schliesst sich erst, wenn das geklappt hat (kein
+   GA_SIGNAL_INTERACTION_COMPLETE), damit man bei einem Fehler gleich
+   einen anderen Namen eintippen kann. */
+
+@object GenInteractionClass IzlNewDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "New IZL Program";
+@else
+    GI_visMoniker = "Neues IZL-Programm";
+@endif
+    GI_comp = @IzlNewName, @IzlNewHint, @IzlNewOK;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+
+/* Eingabefeld fuer den Namen ohne ".IZL" */
+@object GenTextClass IzlNewName = {
+@ifdef IZL_EN
+    GI_visMoniker = 'N', "Name:";
+@else
+    GI_visMoniker = 'N', "Name:";
+@endif
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    GTXI_maxLength = 8;
+    ATTR_GEN_TEXT_LEGAL_DOS_FILENAMES;      /* nur Zeichen, die DOS erlaubt */
+    HINT_DEFAULT_FOCUS;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 12, 0, 0 };
+    /* "Anlegen" erst aktiv, wenn etwas eingetippt ist; die Eingabetaste
+       loest im Dialog den Standardknopf "Anlegen" aus */
+    ATTR_GEN_TEXT_SET_OBJECT_ENABLED_WHEN_TEXT_EXISTS = @IzlNewOK;
+}
+
+/* Kurzer Hinweis, wo die Datei landet und was danach passiert */
+@object GenGlyphClass IzlNewHint = {
+@ifdef IZL_EN
+    GI_visMoniker = "Saved as NAME.IZL in DOCUMENT\\IZL-APPS and opened in the Text Editor.";
+@else
+    GI_visMoniker = "Wird als NAME.IZL in DOCUMENT\\IZL-APPS angelegt und im Text-Editor ge\232ffnet.";
+@endif
+}
+
+@object GenTriggerClass IzlNewOK = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Create";
+@else
+    GI_visMoniker = 'A', "Anlegen";
+@endif
+    GI_states = @default & ~GS_ENABLED;     /* erst aktiv, wenn ein Name da ist */
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_NEW_CREATE;
     HINT_SEEK_REPLY_BAR;
     HINT_DEFAULT_DEFAULT_ACTION;
 }
@@ -415,12 +490,58 @@ static char        g_file[FILE_LONGNAME_BUFFER_SIZE];
 #define T_NOFUNC  "WAV files cannot be played here: "
 #define T_SERIAL  "Serial ports are not supported yet."
 #define T_READERR "Cannot read the program file."
+#define T_NEWNAME   "Please enter a name with letters or digits."
+#define T_NEWEXISTS "A program with this name already exists. Please choose another name or open it with File > Open Program."
+#define T_NEWERR    "The new program file could not be created."
+#define T_NOEDITOR  "The Text Editor could not be started. Please open the file there yourself."
+/* Vorlage fuer Datei > Neues Programm (GEOS-Zeichensatz, CR LF) */
+#define T_TEMPLATE \
+"# New IZL program - edit it in the Text Editor, save it and\r\n" \
+"# choose File > Restart Program in IZL.\r\n" \
+"\r\n" \
+"variables;\r\n" \
+"  count = 0;\r\n" \
+"end;\r\n" \
+"\r\n" \
+"frame main; vertical; box; center_h; end;\r\n" \
+"label info, main; display \"Not pressed yet\"; end;\r\n" \
+"button press, main; display \"Press me\"; end;\r\n" \
+"\r\n" \
+"function press;\r\n" \
+"  count = count + 1;\r\n" \
+"  put info, \"Pressed: \" & string(count);\r\n" \
+"end;\r\n"
 #else
 #define LOCALE (&izl_locale_de)
 #define T_NOFUNC  "WAV-Dateien k\232nnen hier nicht abgespielt werden: "
 #define T_SERIAL  "Serielle Schnittstellen werden noch nicht unterst\237tzt."
 #define T_READERR "Die Programmdatei kann nicht gelesen werden."
+#define T_NEWNAME   "Bitte einen Namen aus Buchstaben oder Ziffern eingeben."
+#define T_NEWEXISTS "Ein Programm mit diesem Namen gibt es schon. Bitte einen anderen Namen w\212hlen oder es mit Datei > Programm \232ffnen laden."
+#define T_NEWERR    "Die neue Programmdatei konnte nicht angelegt werden."
+#define T_NOEDITOR  "Der Text-Editor lie\247 sich nicht starten. Bitte die Datei dort selbst \232ffnen."
+/* Vorlage fuer Datei > Neues Programm (GEOS-Zeichensatz, CR LF;
+   beim Schreiben wird sie in den DOS-Zeichensatz umgesetzt) */
+#define T_TEMPLATE \
+"# Neues IZL-Programm - im Text-Editor bearbeiten, speichern und\r\n" \
+"# in IZL Datei > Neu starten w\212hlen.\r\n" \
+"\r\n" \
+"variables;\r\n" \
+"  zahl = 0;\r\n" \
+"end;\r\n" \
+"\r\n" \
+"frame haupt; vertical; box; center_h; end;\r\n" \
+"label anzeige, haupt; display \"Noch nicht gedr\237ckt\"; end;\r\n" \
+"button knopf, haupt; display \"Dr\237ck mich\"; end;\r\n" \
+"\r\n" \
+"function knopf;\r\n" \
+"  zahl = zahl + 1;\r\n" \
+"  put anzeige, \"Gedr\237ckt: \" & string(zahl);\r\n" \
+"end;\r\n"
 #endif
+
+/* Ordner fuer neue Programme (unter DOCUMENT) */
+#define NEW_DIR "IZL-APPS"
 
 /***********************************************************************
  *              Hilfen
@@ -883,9 +1004,10 @@ static void RemoveStaleChildren(void)
         for (i = (int)n - 1; i >= 0; i--) {
             optr c = @call parent::MSG_GEN_FIND_CHILD_AT_POSITION((word)i);
             MemHandle h;
-            if (c == @IzlWelcome || c == @IzlFileMenu || c == @IzlContent ||
-                c == @IzlOpenDialog || c == @IzlLogDialog || c == @IzlAboutDialog)
-                continue;
+            /* Alles aus der eigenen Interface-Ressource (Menue, Dialoge,
+               Willkommenstext ...) bleibt. Nur Kopien von ProgResource und
+               Vorlagen aus einer gespeicherten Sitzung sind "Reste". */
+            if (OptrToHandle(c) == OptrToHandle(@IzlPrimary)) continue;
             if (g_block && OptrToHandle(c) == g_block) continue;
             Dbg("stale child removed");
             @call c::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
@@ -952,6 +1074,9 @@ static void LoadProgram(DiskHandle disk, const char *path, const char *file)
     FileRead(fh, src, (word)size, FALSE);
     src[size] = 0;
     FileClose(fh, FALSE);
+    /* IZL-Programme sind DOS-Textdateien (so schreibt sie auch der
+       Text-Editor): Umlaute vom DOS- in den GEOS-Zeichensatz umsetzen */
+    if (size) LocalDosToGeos(src, (word)size, '?');
 
     Dbg("read ok");
     /* Der neue Block muss vom UI-Thread bedient werden, wie seine Eltern
@@ -1090,6 +1215,15 @@ static void RunScript(void)
             @send, forceQueue IzlAboutDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
             continue;
         }
+        if (!strcmp(line, "newdlg")) {         /* nur den Dialog zeigen */
+            @send, forceQueue IzlNewDialog::MSG_GEN_INTERACTION_INITIATE();
+            continue;
+        }
+        if (!strncmp(line, "new ", 4)) {       /* Datei > Neues Programm */
+            @call IzlNewName::MSG_VIS_TEXT_REPLACE_ALL_PTR(line + 4, 0);
+            @send, forceQueue process::MSG_IZL_NEW_CREATE();
+            continue;
+        }
         if (!strncmp(line, "wait ", 5)) {
             TimerSleep(atoi(line + 5));
             continue;
@@ -1198,6 +1332,82 @@ static void RunScript(void)
         @call IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
         @call process::MSG_IZL_OPEN_SELECTED();
     }
+}
+
+/* Datei im Text-Editor (TEDIT.GEO, Token "TeEd") oeffnen. IACP startet
+   den Editor bei Bedarf und uebergibt ihm die Datei im AppLaunchBlock;
+   laeuft er schon, oeffnet er sie dort als weiteres Dokument. */
+static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
+{
+    GeodeToken tok = { { 'T', 'e', 'E', 'd' }, MANUFACTURER_ID_GEOWORKS };
+    MemHandle alb;
+    AppLaunchBlock *ap;
+    IACPConnection con;
+    word count;
+
+    alb = IACPCreateDefaultLaunchBlock(MSG_GEN_PROCESS_OPEN_APPLICATION);
+    if (!alb) return FALSE;
+    ap = (AppLaunchBlock *)MemLock(alb);
+    ap->ALB_diskHandle = disk;
+    strcpy(ap->ALB_path, path);
+    strcpy(ap->ALB_dataFile, file);
+    MemUnlock(alb);
+    con = IACPConnect(&tok, IACPCF_FIRST_ONLY | IACPSM_USER_INTERACTIBLE,
+                      alb, NullOptr, &count);
+    if (con == IACP_NO_CONNECTION) return FALSE;
+    IACPShutdown(con, NullOptr);
+    return TRUE;
+}
+
+/* "Anlegen" im Dialog Neues Programm */
+@method IzlProcessClass, MSG_IZL_NEW_CREATE
+{
+    char name[16], file[16], *buf;
+    FileHandle fh;
+    word len, i, n = 0;
+
+    /* Namen holen, Leerzeichen weglassen, in Grossbuchstaben (DOS-Stil) */
+    @call IzlNewName::MSG_VIS_TEXT_GET_ALL_PTR(name);
+    for (i = 0; name[i] && n < 8; i++) {
+        char c = name[i];
+        if (c == ' ' || c == '.') continue;
+        if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+        file[n++] = c;
+    }
+    file[n] = 0;
+    if (!n) { ShowError(T_NEWNAME); return; }
+    strcat(file, ".IZL");
+
+    /* Ordner DOCUMENT\IZL-APPS anlegen (Fehler "gibt es schon" egal) */
+    FileSetStandardPath(SP_DOCUMENT);
+    FileCreateDir(NEW_DIR);
+    if (!FileSetCurrentPath(SP_DOCUMENT, NEW_DIR)) { ShowError(T_NEWERR); return; }
+
+    /* Nur neu anlegen, nie eine vorhandene Datei ueberschreiben.
+       FCF_NATIVE: reine DOS-Datei ohne GEOS-Kopf, wie beim Text-Editor */
+    fh = FileCreate(file, FILE_CREATE_ONLY | FCF_NATIVE |
+                    FILE_ACCESS_RW | FILE_DENY_RW, 0);
+    if (!fh) {
+        ShowError(ThreadGetError() == ERROR_FILE_EXISTS ? T_NEWEXISTS : T_NEWERR);
+        return;
+    }
+    len = (word)strlen(T_TEMPLATE);
+    buf = (char *)malloc(len + 1);
+    if (buf) {
+        strcpy(buf, T_TEMPLATE);
+        LocalGeosToDos(buf, len, '?');          /* Umlaute fuer DOS */
+        FileWrite(fh, buf, len, FALSE);
+        free(buf);
+    }
+    FileClose(fh, FALSE);
+
+    @send IzlNewDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+    @call IzlNewName::MSG_VIS_TEXT_DELETE_ALL();
+
+    /* Vorlage gleich laden (zeigt, dass sie laeuft) und zum Bearbeiten
+       im Text-Editor oeffnen */
+    LoadProgram(SP_DOCUMENT, NEW_DIR, file);
+    if (!OpenInEditor(SP_DOCUMENT, NEW_DIR, file)) ShowError(T_NOEDITOR);
 }
 
 @method IzlProcessClass, MSG_IZL_RESTART

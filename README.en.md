@@ -24,7 +24,13 @@ This project re-implements IZL, compatible with IZL 2.0 programs, but:
 Copy `freegeos/fertig/izlen.geo` (English, "IZL English") or
 `freegeos/fertig/izl.geo` (German) to `WORLD`, start it and use
 *File > Open Program…* (Ctrl+O). Program menu items appear in the
-*Program* menu. Build instructions (German): `freegeos/BAUEN.md`.
+*Program* menu.
+
+*File > New Program…* (Ctrl+N) asks for a name, creates `NAME.IZL` with a
+small working example in `DOCUMENT\IZL-APPS`, loads it and opens it in the
+FreeGEOS **Text Editor**. Edit, save, then choose *File > Restart Program*
+(Ctrl+R). IZL programs are DOS text files (as written by the Text Editor
+and IZL 2.0); IZL converts umlauts from the DOS code page when loading. Build instructions (German): `freegeos/BAUEN.md`.
 
 ![English edition](bilder/02-mwst-englisch.png)
 

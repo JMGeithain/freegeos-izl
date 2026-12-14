@@ -83,3 +83,20 @@ beim zweiten Öffnen des Info-Fensters hing sich das System auf.
 
 Die Testfassung kennt im Skript (`[IZL] script`) außerdem die Zeilen
 `about`, `close` und `wait TICKS`, um das Info-Fenster zu prüfen.
+
+### Reste aus einer gespeicherten Sitzung entfernen
+
+`RemoveStaleChildren()` laesst alles stehen, was aus der eigenen
+`Interface`-Ressource stammt, und entfernt nur Kopien von `ProgResource`
+und Vorlagen. Frueher stand dort eine feste Liste bekannter Kinder; ein
+neuer Dialog (Neues Programm) fehlte darin und wurde beim Start unbrauchbar
+gemacht – samt `MSG_META_BLOCK_FREE` an die Interface-Ressource.
+
+### Zeichensatz der Programmdateien
+
+IZL-Programme sind DOS-Textdateien (Codepage des Systems), so schreiben sie
+der Text-Editor (TEDIT) und IZL 2.0. `LoadProgram` ruft `LocalDosToGeos`,
+*Datei > Neues Programm* schreibt die Vorlage mit `LocalGeosToDos`. Der
+Linux-Host liest UTF-8 und sonst Codepage 850.
+
+Weitere Testskript-Zeilen: `new NAME` (Neues Programm anlegen), `newdlg`.

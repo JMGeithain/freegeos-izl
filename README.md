@@ -33,8 +33,21 @@ stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 1. [`freegeos/fertig/izl.geo`](freegeos/fertig/izl.geo) (deutsch) und/oder
    [`freegeos/fertig/izlen.geo`](freegeos/fertig/izlen.geo) (englisch) in den
    Ordner `WORLD` der FreeGEOS-Installation kopieren.
-2. IZL-Programme (`*.IZL`, Textdateien) z. B. nach `DOCUMENT\IZL` legen.
+2. IZL-Programme (`*.IZL`, Textdateien) z. B. nach `DOCUMENT\IZL-APPS` legen.
 3. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
+
+### Ein neues Programm schreiben
+
+*Datei > Neues Programm…* (Strg+N) fragt nach einem Namen (bis 8 Zeichen),
+legt `NAME.IZL` mit einem kleinen lauffähigen Beispiel in
+`DOCUMENT\IZL-APPS` an, lädt es und öffnet es im **Text-Editor** von
+FreeGEOS. Dort ändern, speichern und in IZL *Datei > Neu starten* (Strg+R)
+wählen – IZL liest die Datei dann neu ein.
+
+IZL-Programme sind DOS-Textdateien, so wie sie der Text-Editor und schon
+IZL 2.0 schreiben. IZL setzt Umlaute beim Laden vom DOS- in den
+GEOS-Zeichensatz um. Mit dem Windows-Editor geschriebene Dateien (UTF-8)
+zeigen Umlaute deshalb falsch an; ohne Umlaute geht auch der.
 
 Optionale Einträge in der `GEOS.INI`:
 
@@ -53,7 +66,7 @@ autostart = C:\ENSEMBLE\DOCUMENT\IZL\MWST.IZL   ; Programm beim Start laden
    `3.5` und `left(s, 3)`; angezeigt wird in der deutschen Fassung `3,5` und
    `1.469,06`, eingegeben werden darf `1.234,50` oder `1234.5`.
 
-Menü *Datei*: Programm öffnen…, Neu starten (Strg+R), Programm beenden,
+Menü *Datei*: Neues Programm… (Strg+N), Programm öffnen…, Neu starten (Strg+R), Programm beenden,
 Anweisungen verfolgen (Trace), Meldungen…, Info über IZL. Die Menüpunkte
 eines IZL-Programms stehen im Menü *Programm*.
 
