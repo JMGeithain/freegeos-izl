@@ -66,11 +66,11 @@ Objekte selbst an), serielle Schnittstellen (`open f, "com1:…"`),
 WAV-Dateien (Systemklänge gehen), alte `.IZT`-Dateien. Die Dateiauswahl
 (`filesel`) ist eingebaut, aber noch nicht im Emulator geprüft.
 
-**Bekanntes Problem (in Arbeit):** Auf einem Testsystem (FreeGEOS unter
-PC/GEOS-BaseBox, Ordner `C:\GLOBALPC`) stürzt IZL beim Öffnen eines
-Programms ab (KR-07/KR-01/KR-03), in der Test-Umgebung unter DOSBox nicht.
-Eine Testfassung mit Ablaufprotokoll (`DOCUMENT\IZLDBG.TXT`) soll die
-Ursache zeigen.
+**Voraussetzung:** FreeGEOS ab Juli 2025 (mit der Bibliothek `watcomc.geo`).
+IZL rechnet Wurzel, Sinus, Logarithmus, Runden usw. direkt mit der
+GEOS-Math-Bibliothek und braucht deshalb keine neuere `watcomc.geo`. Bis
+Version 3.0 vom 14.12.2026 (vormittags) stürzte IZL auf FreeGEOS-Ständen vor
+Mai 2026 beim Laden ab (KR-01/03/06/07).
 
 Bauen: [freegeos/BAUEN.md](freegeos/BAUEN.md).
 

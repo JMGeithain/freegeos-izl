@@ -337,3 +337,39 @@ void izl_serial_date(double s, long *y, int *m, int *d)
     *m = mm;
     *d = dd;
 }
+
+#ifdef __GEOS__
+/* ---------------------------------------------------------------------
+   Mathematik ueber den Gleitkomma-Stapel der GEOS-Math-Bibliothek
+   (siehe izl_int.h). Jede Funktion legt die Zahl auf den Stapel, ruft
+   die Routine auf und holt das Ergebnis wieder herunter.
+   --------------------------------------------------------------------- */
+#define IZL_GM1(name, op) \
+double name(double x) { FloatIEEE64ToGeos80(&x); op(); FloatGeos80ToIEEE64(&x); return x; }
+
+IZL_GM1(izl_gm_floor, FloatInt)
+IZL_GM1(izl_gm_sqrt,  FloatSqrt)
+IZL_GM1(izl_gm_ln,    FloatLn)
+IZL_GM1(izl_gm_log10, FloatLog)
+IZL_GM1(izl_gm_exp,   FloatExp)
+IZL_GM1(izl_gm_sin,   FloatSin)
+IZL_GM1(izl_gm_cos,   FloatCos)
+IZL_GM1(izl_gm_tan,   FloatTan)
+IZL_GM1(izl_gm_atan,  FloatArcTan)
+IZL_GM1(izl_gm_asin,  FloatArcSin)
+IZL_GM1(izl_gm_acos,  FloatArcCos)
+
+double izl_gm_fabs(double x)
+{
+    return x < 0 ? -x : x;
+}
+
+double izl_gm_fmod(double x, double y)
+{
+    FloatIEEE64ToGeos80(&x);
+    FloatIEEE64ToGeos80(&y);
+    FloatMod();
+    FloatGeos80ToIEEE64(&x);
+    return x;
+}
+#endif

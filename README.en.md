@@ -31,6 +31,9 @@ Copy `freegeos/fertig/izlen.geo` (English, "IZL English") or
 ## Status
 
 Version 3.0 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
+with the older `watcomc.geo` from before May 2026, because IZL does its
+rounding, square roots, logarithms etc. through the GEOS math library.
 The interpreter core (`core/`, plain C89) has all IZL 2.0 statements,
 objects and built-in functions and is tested on Linux with a command-line
 host. Not yet supported: `move`/`position`, serial ports, WAV files, old

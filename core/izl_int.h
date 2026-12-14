@@ -77,11 +77,39 @@ typedef struct {
 /* Mathematik: unter FreeGEOS ist log() der Zehnerlogarithmus (FloatLog),
    der natuerliche heisst dort ln(). */
 #ifdef __GEOS__
+/* Unter FreeGEOS NICHT floor(), sqrt(), ln() ... aus watcomc.geo benutzen:
+   Diese Eintraege kamen erst im Mai 2026 hinzu, ohne dass sich die
+   Versionsnummer der Bibliothek aenderte. Auf aelteren Systemen springt
+   der Aufruf ins Leere (KR-01/03/06/07). Stattdessen rufen wir die
+   Gleitkomma-Routinen der Math-Bibliothek direkt ueber deren Stapel auf;
+   die gibt es seit GEOS 2.0. */
 #include <math.h>
-extern double _pascal ln(double __x);
-#pragma aux (GEOS_DOUBLE_RET) ln;
-#define IZL_LN(x)    ln(x)
-#define IZL_LOG10(x) log10(x)
+double izl_gm_floor(double x);
+double izl_gm_fabs(double x);
+double izl_gm_sqrt(double x);
+double izl_gm_ln(double x);
+double izl_gm_log10(double x);
+double izl_gm_exp(double x);
+double izl_gm_sin(double x);
+double izl_gm_cos(double x);
+double izl_gm_tan(double x);
+double izl_gm_atan(double x);
+double izl_gm_asin(double x);
+double izl_gm_acos(double x);
+double izl_gm_fmod(double x, double y);
+#define floor(x)   izl_gm_floor(x)
+#define fabs(x)    izl_gm_fabs(x)
+#define sqrt(x)    izl_gm_sqrt(x)
+#define exp(x)     izl_gm_exp(x)
+#define sin(x)     izl_gm_sin(x)
+#define cos(x)     izl_gm_cos(x)
+#define tan(x)     izl_gm_tan(x)
+#define atan(x)    izl_gm_atan(x)
+#define asin(x)    izl_gm_asin(x)
+#define acos(x)    izl_gm_acos(x)
+#define fmod(x, y) izl_gm_fmod(x, y)
+#define IZL_LN(x)    izl_gm_ln(x)
+#define IZL_LOG10(x) izl_gm_log10(x)
 #else
 #define IZL_LN(x)    log(x)
 #define IZL_LOG10(x) log10(x)

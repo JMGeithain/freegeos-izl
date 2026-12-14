@@ -56,3 +56,19 @@ ein Testskript aus (`[IZL] script = C:\…\TEST.SCR`, Zeilen
   sondern per `@send, forceQueue` danach.
 * Unter FreeGEOS ist `log()` der Zehnerlogarithmus; der Kern benutzt deshalb
   `ln()` (siehe `IZL_LN` in `core/izl_int.h`).
+
+### Keine Mathe-Funktionen aus watcomc.geo
+
+`floor()`, `sqrt()`, `sin()`, `ln()` usw. aus `math.h` landen bei Watcom in
+`watcomc.geo`. Diese Einträge kamen dort erst im Mai 2026 hinzu, **ohne**
+dass sich die Protokollnummer der Bibliothek änderte. Auf älteren
+FreeGEOS-Ständen lädt das Programm trotzdem, der Aufruf springt dann ins
+Leere (wechselnde Fehler KR-01, KR-03, KR-06, KR-07). Deshalb leitet
+`core/izl_int.h` diese Funktionen unter GEOS auf eigene Hüllen in
+`core/izl_util.c` um, die den Gleitkomma-Stapel der Math-Bibliothek
+benutzen (`FloatIEEE64ToGeos80`, `FloatInt`, `FloatSqrt`, …,
+`FloatGeos80ToIEEE64`). Die Grundrechenarten (`__FDA`, `__FDM` …) gibt es
+in `watcomc.geo` seit Juli 2025 und sie bleiben in Gebrauch.
+
+Prüfen: `strings *.obj | grep -E "^(FLOOR|SQRT|LN|EXP|SIN|COS)$"` darf im
+Bauordner nichts finden.
