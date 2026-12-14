@@ -3,6 +3,61 @@
  *  SPDX-License-Identifier: Apache-2.0
  *  2026 (c) Johannes Moeller, Syhra
  ***********************************************************************/
+/***********************************************************************
+ * So liest sich diese Datei:
+ *
+ * Das hier ist nur eine duenne Startdatei fuer die englische Fassung
+ * (IZLEN.GEO, Programmname "IZL English"). Sie enthaelt bewusst
+ * keine eigene Logik: keine Klassen, keine Objekte und keine
+ * Methoden. Sie tut nur zwei Dinge: Sie setzt das Sprachkennzeichen
+ * IZL_EN und bindet dann mit @include die gemeinsame Datei
+ * izlapp.goh ein, als stuende deren ganzer Text an dieser Stelle.
+ * Dort stehen die Klassen mit ihren MSG_IZL_...-Nachrichten, die
+ * Anwendung, Fenster und Menues, die Vorlagen fuer die Objekte
+ * eines geladenen IZL-Programms und die Backend-Funktionen, ueber
+ * die der Interpreterkern die Oberflaeche anspricht.
+ *
+ * Im Repository liegt izlapp.goh eine Ebene hoeher, in freegeos/.
+ * Beim Bauen kopiert freegeos/build.sh sie (zusammen mit izlicon.goh,
+ * izllogo.goh und den Dateien aus core/) in den Bauordner neben diese
+ * Datei; deshalb genuegt hier der kurze Name ohne Pfadangabe.
+ *
+ * Warum IZL_EN zweimal gesetzt wird: In izlapp.goh arbeiten zwei
+ * Praeprozessoren nebeneinander, und jeder braucht sein eigenes
+ * Define. Das #define gilt fuer den C-Teil: Dort waehlt #ifdef
+ * IZL_EN LOCALE als izl_locale_en und die englischen
+ * Meldungstexte, sodass Zahlen englisch erscheinen (3.5 und
+ * 1,234.50). Das @define gilt fuer den GOC-Teil: Dort waehlen die
+ * @ifdef-IZL_EN-Zweige die englischen sichtbaren Texte, also
+ * Programmname, Menues, Dialoge und Info-Fenster. Fehlt eines der
+ * beiden Defines, waere die Fassung halb deutsch und halb
+ * englisch. Beide muessen vor dem @include stehen, weil izlapp.goh
+ * sonst schon mit dem deutschen Standardfall gelesen waere.
+ *
+ * Die Schwesterdatei ist freegeos/IZL/izl.goc. Sie ist bis auf die
+ * beiden Defines hier mit dieser Datei identisch, setzt IZL_EN
+ * gerade nicht und erzeugt so die deutsche Fassung IZL.GEO. Beide
+ * teilen sich izlapp.goh und den Interpreterkern; eine Aenderung
+ * dort wirkt deshalb immer auf beide Sprachfassungen, nur die
+ * Sprachzweige (@ifdef beziehungsweise #ifdef IZL_EN) trennen sie.
+ * Welche Geode entsteht (Name, Token IZLE, Klasse, Ressourcen),
+ * legt nicht diese Datei fest, sondern izlen.gp daneben.
+ *
+ * Die eigentliche Logik liegt ausserhalb: die GEOS-Oberflaeche in
+ * freegeos/izlapp.goh und der Interpreterkern in core/ (reines C89,
+ * ohne GEOS; er spricht die Oberflaeche nur ueber die in core/izl.h
+ * beschriebene Backend-Schnittstelle an). Zum Kern gehoeren
+ * izl_run.c (Programme laden und ausfuehren), izl_expr.c
+ * (Ausdruecke zerlegen und auswerten), izl_func.c (eingebaute
+ * Funktionen) und izl_util.c (Speicher, Werte, Zahlenformat, Datum)
+ * sowie die Kopfdateien izl.h und izl_int.h. Wer den Ablauf sucht,
+ * beginnt also in izlapp.goh bei Klassen und Backend und folgt von
+ * dort in den Kern, statt hier weiterzulesen.
+ ***********************************************************************/
+
+/* IZL_EN fuer den C-Teil von izlapp.goh (LOCALE, Meldungstexte). */
 #define IZL_EN 1
+/* IZL_EN fuer den GOC-Teil von izlapp.goh (sichtbare Texte). */
 @define IZL_EN 1
+/* Gemeinsame Oberflaeche einbinden; mit IZL_EN wird sie englisch. */
 @include "izlapp.goh"

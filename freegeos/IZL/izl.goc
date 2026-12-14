@@ -3,4 +3,54 @@
  *  SPDX-License-Identifier: Apache-2.0
  *  2026 (c) Johannes Moeller, Syhra
  ***********************************************************************/
+/***********************************************************************
+ * So liest sich diese Datei:
+ *
+ * Das hier ist nur eine duenne Startdatei fuer die deutsche Fassung
+ * (IZL.GEO). Sie enthaelt bewusst keine eigene Logik: keine Klassen,
+ * keine Objekte und keine Methoden. Ihre einzige Codezeile ist das
+ * @include unten. Es bindet die gemeinsame Datei izlapp.goh so ein,
+ * als stuende deren ganzer Text an dieser Stelle. Dort stehen die
+ * Klassen mit ihren MSG_IZL_...-Nachrichten, die Anwendung, Fenster
+ * und Menues, die Vorlagen fuer die Objekte eines geladenen
+ * IZL-Programms und die Backend-Funktionen, ueber die der
+ * Interpreterkern die Oberflaeche anspricht.
+ *
+ * Im Repository liegt izlapp.goh eine Ebene hoeher, in freegeos/.
+ * Beim Bauen kopiert freegeos/build.sh sie (zusammen mit izlicon.goh,
+ * izllogo.goh und den Dateien aus core/) in den Bauordner neben diese
+ * Datei; deshalb genuegt hier der kurze Name ohne Pfadangabe.
+ *
+ * Deutsch ist der Standardfall: Hier wird IZL_EN nirgends gesetzt.
+ * Dadurch nimmt izlapp.goh ueberall die @else-Zweige mit den
+ * deutschen Texten (Programmname "IZL", Menues, Info-Fenster), und
+ * im C-Teil waehlt der #else-Zweig LOCALE als izl_locale_de samt
+ * deutschen Meldungstexten. Damit erscheinen Zahlen deutsch, also
+ * etwa 3,5 und 1.234,50, und Eingaben wie 1.234,5 werden verstanden.
+ * Die Sprache haengt also allein am Fehlen von IZL_EN; wer hier ein
+ * solches Define ergaenzt, wuerde diese Fassung englisch machen,
+ * obwohl Name und Token in der Nachbardatei izl.gp deutsch blieben.
+ *
+ * Die Schwesterdatei ist freegeos/IZLEN/izlen.goc. Sie ist bis auf
+ * zwei Defines vor dem @include mit dieser Datei identisch und
+ * erzeugt die englische Fassung IZLEN.GEO ("IZL English"). Beide
+ * teilen sich izlapp.goh und den Interpreterkern; eine Aenderung
+ * dort wirkt deshalb immer auf beide Sprachfassungen, nur die
+ * Sprachzweige (@ifdef beziehungsweise #ifdef IZL_EN) trennen sie.
+ * Welche Geode entsteht (Name, Token IZL3, Klasse, Ressourcen),
+ * legt nicht diese Datei fest, sondern izl.gp daneben.
+ *
+ * Die eigentliche Logik liegt ausserhalb: die GEOS-Oberflaeche in
+ * freegeos/izlapp.goh und der Interpreterkern in core/ (reines C89,
+ * ohne GEOS; er spricht die Oberflaeche nur ueber die in core/izl.h
+ * beschriebene Backend-Schnittstelle an). Zum Kern gehoeren
+ * izl_run.c (Programme laden und ausfuehren), izl_expr.c
+ * (Ausdruecke zerlegen und auswerten), izl_func.c (eingebaute
+ * Funktionen) und izl_util.c (Speicher, Werte, Zahlenformat, Datum)
+ * sowie die Kopfdateien izl.h und izl_int.h. Wer den Ablauf sucht,
+ * beginnt also in izlapp.goh bei Klassen und Backend und folgt von
+ * dort in den Kern, statt hier weiterzulesen.
+ ***********************************************************************/
+
+/* Gemeinsame Oberflaeche einbinden; ohne IZL_EN wird sie deutsch. */
 @include "izlapp.goh"
