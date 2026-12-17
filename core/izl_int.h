@@ -148,6 +148,17 @@ struct IzlInterp {
     double  errorcode;
     char    curdir[256];
     int     depth;
+    /* Zwei Arbeits-Puffer auf dem Heap statt auf dem Stapel: exec()
+     * laeuft bei jedem call eine Ebene tiefer, und grosse lokale
+     * Puffer in exec() wuerden sich pro Ebene auf dem kleinen
+     * GEOS-Thread-Stapel (16 KB) aufsummieren. Bei der erlaubten
+     * Tiefe von 24 sprengte das den Stapel (KR-05 bei endloser
+     * Rekursion, statt der Fehlermeldung "call zu tief"). Die
+     * Puffer werden nur innerhalb einer Anweisung benutzt und nie
+     * ueber einen call hinweg gehalten, darum darf sich jede Ebene
+     * dieselben zwei Puffer teilen. Groesse: max(IZL_MAX_STR, 260). */
+    char   *scratch1;
+    char   *scratch2;
     int     trace;
     int     stopped;
     int     haserr;

@@ -748,9 +748,14 @@ IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
     ip->objs = (IzlObject *)izl_alloc(sizeof(IzlObject) * IZL_MAX_OBJS);
     ip->nodes = (Node *)izl_alloc(sizeof(Node) * IZL_MAX_NODES);
     ip->stmts = (Stmt *)izl_alloc(sizeof(Stmt) * IZL_MAX_STMTS);
+    /* Arbeits-Puffer fuer exec() (siehe izl_int.h): gross genug fuer
+     * einen Text (IZL_MAX_STR) und fuer einen Dateipfad (260). */
+    ip->scratch1 = (char *)izl_alloc(IZL_MAX_STR > 260 ? IZL_MAX_STR : 260);
+    ip->scratch2 = (char *)izl_alloc(IZL_MAX_STR > 260 ? IZL_MAX_STR : 260);
     IZLDBG("new 3");
-    if (!ip->syms || !ip->objs || !ip->nodes || !ip->stmts) {
+    if (!ip->syms || !ip->objs || !ip->nodes || !ip->stmts || !ip->scratch1 || !ip->scratch2) {
         izl_mfree(ip->syms); izl_mfree(ip->objs); izl_mfree(ip->nodes); izl_mfree(ip->stmts);
+        izl_mfree(ip->scratch1); izl_mfree(ip->scratch2);
         izl_mfree(ip);
         return 0;
     }
@@ -784,6 +789,7 @@ void izl_free(IzlInterp *ip)
     }
     for (i = 0; i < ip->nnodes; i++) if (ip->nodes[i].str) izl_mfree(ip->nodes[i].str);
     izl_mfree(ip->syms); izl_mfree(ip->objs); izl_mfree(ip->nodes); izl_mfree(ip->stmts);
+    izl_mfree(ip->scratch1); izl_mfree(ip->scratch2);
     izl_mfree(ip);
 }
 
@@ -1133,9 +1139,9 @@ static int exec(IzlInterp *ip, int pc)
             static const char *kn[] = { "nop", "assign", "if", "else", "end_if", "while", "end_while",
                 "call", "get", "put", "append", "hide", "show", "set", "draw", "fill", "move", "timer",
                 "play", "open", "close", "seek", "copy", "rename", "delete", "setdir", "end" };
-            char t[80], num[16];
+            char *t = ip->scratch1, num[16];
             izl_num_to_str((double)st->line, num, 0, 0);
-            izl_strlcpy(t, num, sizeof t);
+            izl_strlcpy(t, num, 80);
             izl_strlcpy(t + strlen(t), ": ", 4);
             izl_strlcpy(t + strlen(t), kn[st->kind], 20);
             izl_msg(ip, 2, t);
@@ -1170,7 +1176,7 @@ static int exec(IzlInterp *ip, int pc)
             o = &ip->objs[obj];
             if (o->type == IZL_O_FILE) { if (!file_get(ip, o, st)) return 0; break; }
             {
-                char buf[IZL_MAX_STR];
+                char *buf = ip->scratch1;
                 IzlValue v;
                 /* Ziel kann eine interne Variable sein (kein Symbol);
                  * bytesread/error_code sind Zahlenvariablen. */
@@ -1182,13 +1188,13 @@ static int exec(IzlInterp *ip, int pc)
                     return 0;
                 }
                 if (ip->be.readobj && (o->type == IZL_O_TEXT || o->type == IZL_O_VALUE || o->type == IZL_O_FILESEL)
-                    && ip->be.readobj(ip->be.user, ip, obj, buf, sizeof buf)) {
+                    && ip->be.readobj(ip->be.user, ip, obj, buf, IZL_MAX_STR)) {
                     if (o->type == IZL_O_FILESEL) {
                         if (ip->be.setdir) ip->be.setdir(ip->be.user, 0, ip->curdir, sizeof ip->curdir);
                     }
                 } else if (o->type == IZL_O_VALUE && o->content.type == IZL_T_NUM) {
                     izl_num_to_str(o->content.num, buf, -1, 0);
-                } else izl_tostr(ip, &o->content, buf, sizeof buf);
+                } else izl_tostr(ip, &o->content, buf, IZL_MAX_STR);
                 if (s && s->kind == S_ARR && s->isbyte && st->idx < 0) {
                     int k, l = (int)strlen(buf);
                     if (l > s->count) { izl_err(ip, DE ? "Text zu lang f\237r Bytefeld." : "Text too large for byte array.", 0, 0); return 0; }
@@ -1233,7 +1239,7 @@ static int exec(IzlInterp *ip, int pc)
                  * put in eine Datei gesondert behandelt. */
                 double cnt = -1;
                 Node *en = &ip->nodes[st->e1];
-                char b[IZL_MAX_STR];
+                char *b = ip->scratch1;
                 int have_text = 0;
                 if (st->e2 >= 0 && !eval_num(ip, st->e2, &cnt)) return 0;
                 if (en->kind == N_VAR && ip->syms[en->sym].kind == S_ARR) {
@@ -1254,18 +1260,18 @@ static int exec(IzlInterp *ip, int pc)
                     if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
                     if (st->kind == ST_APPEND || (cnt >= 0 && o->type != IZL_O_VALUE)) {
                         if (v.type == IZL_T_NUM) izl_num_to_str(v.num, b, -1, &ip->numloc);
-                        else izl_tostr(ip, &v, b, sizeof b);
+                        else izl_tostr(ip, &v, b, IZL_MAX_STR);
                         if (cnt >= 0 && cnt < (double)strlen(b)) b[(long)cnt < 0 ? 0 : (long)cnt] = 0;
                         have_text = 1;
                     }
                 }
                 if (have_text) {
                     if (st->kind == ST_APPEND) {
-                        char a[IZL_MAX_STR];
+                        char *a = ip->scratch2;
                         int la;
-                        izl_obj_text(ip, obj, a, sizeof a);
+                        izl_obj_text(ip, obj, a, IZL_MAX_STR);
                         la = (int)strlen(a);
-                        izl_strlcpy(a + la, b, (int)sizeof a - la);
+                        izl_strlcpy(a + la, b, IZL_MAX_STR - la);
                         izl_vstr(&o->content, a);
                     } else izl_vstr(&o->content, b);
                     izl_value_free(&v);
@@ -1352,19 +1358,19 @@ static int exec(IzlInterp *ip, int pc)
         case ST_PLAY:
             if (st->sub) { if (ip->be.play) ip->be.play(ip->be.user, soundnames[st->sub - 1], 1); }
             else {
-                char f[260];
-                if (!eval_str(ip, st->e1, f, sizeof f)) return 0;
+                char *f = ip->scratch1;
+                if (!eval_str(ip, st->e1, f, 260)) return 0;
                 if (ip->be.play) ip->be.play(ip->be.user, f, kw_index(soundnames, f) >= 0);
             }
             break;
         case ST_OPEN: {
-            char f[260];
+            char *f = ip->scratch1;
             int err = 0;
             IzlObject *o;
             if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
             o = &ip->objs[obj];
             if (o->type != IZL_O_FILE) { izl_err(ip, DE ? "open nur f\237r file-Objekte" : "Non-file used in file op", 0, 0); return 0; }
-            if (!eval_str(ip, st->e1, f, sizeof f)) return 0;
+            if (!eval_str(ip, st->e1, f, 260)) return 0;
             if (o->fh && ip->be.fclose_) { ip->be.fclose_(ip->be.user, o->fh); o->fh = 0; }
             o->fh = ip->be.fopen_ ? ip->be.fopen_(ip->be.user, f, &err) : 0;
             ip->errorcode = err;
@@ -1392,21 +1398,21 @@ static int exec(IzlInterp *ip, int pc)
             break;
         }
         case ST_COPY: case ST_RENAME: {
-            char a[260], b[260];
-            if (!eval_str(ip, st->e1, a, sizeof a) || !eval_str(ip, st->e2, b, sizeof b)) return 0;
+            char *a = ip->scratch1, *b = ip->scratch2;
+            if (!eval_str(ip, st->e1, a, 260) || !eval_str(ip, st->e2, b, 260)) return 0;
             if (st->kind == ST_COPY) ip->errorcode = ip->be.fcopy ? ip->be.fcopy(ip->be.user, a, b) : 1;
             else ip->errorcode = ip->be.frename ? ip->be.frename(ip->be.user, a, b) : 1;
             break;
         }
         case ST_DELETE: {
-            char a[260];
-            if (!eval_str(ip, st->e1, a, sizeof a)) return 0;
+            char *a = ip->scratch1;
+            if (!eval_str(ip, st->e1, a, 260)) return 0;
             ip->errorcode = ip->be.fdelete ? ip->be.fdelete(ip->be.user, a) : 1;
             break;
         }
         case ST_SETDIR: {
-            char a[260];
-            if (!eval_str(ip, st->e1, a, sizeof a)) return 0;
+            char *a = ip->scratch1;
+            if (!eval_str(ip, st->e1, a, 260)) return 0;
             ip->errorcode = ip->be.setdir ? ip->be.setdir(ip->be.user, a, ip->curdir, sizeof ip->curdir) : 1;
             break;
         }
