@@ -27,6 +27,14 @@
       setzt `bytesread = 50;` vor die Leseschleife), `append` mit
       Bytefeld und Anzahl; Regressionstest `tests/intern.izl`
 
+## Erledigt (Version 3.2)
+
+- [x] UTF-8-Programmdateien (Windows-/Linux-Editor, BOM erlaubt) werden
+      beim Laden erkannt und mit richtigen Umlauten angezeigt;
+      DOS-Textdateien aus dem GEOS-Editor unverändert weiter
+- [x] Mitgelieferte `.izl`-Dateien als DOS-Textdateien (CP850, CR+LF,
+      8.3-Dateinamen: `ausdruck.izl`, `zahlen_n.izl`)
+
 ## Offen für FreeGEOS
 
 - [ ] Dateiauswahl (`filesel`) im Emulator prüfen

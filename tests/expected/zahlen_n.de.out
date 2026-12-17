@@ -1,0 +1,7 @@
+[status] geladen: 3 Objekte
+> tree
+Fenster:
+  label l1 "1234.5"
+  label l2 "Wert 1234.5"
+  label l3 "1.234,5"
+Menü:

@@ -94,9 +94,14 @@ gemacht – samt `MSG_META_BLOCK_FREE` an die Interface-Ressource.
 
 ### Zeichensatz der Programmdateien
 
-IZL-Programme sind DOS-Textdateien (Codepage des Systems), so schreiben sie
-der Text-Editor (TEDIT) und IZL 2.0. `LoadProgram` ruft `LocalDosToGeos`,
-*Datei > Neues Programm* schreibt die Vorlage mit `LocalGeosToDos`. Der
-Linux-Host liest UTF-8 und sonst Codepage 850.
+IZL-Programme sind Textdateien. Der Text-Editor (TEDIT) und IZL 2.0
+schreiben DOS-Textdateien (Codepage des Systems); Windows-/Linux-Editoren
+schreiben UTF-8. `LoadProgram` erkennt seit 3.2 gültiges UTF-8 (BOM
+erlaubt) und setzt es in `ConvertUtf8ToGeos` in den GEOS-Zeichensatz um,
+sonst ruft es wie bisher `LocalDosToGeos`. *Datei > Neues Programm*
+schreibt die Vorlage mit `LocalGeosToDos`. Der Linux-Host liest ebenfalls
+UTF-8 (mit BOM) und sonst Codepage 850. Die mitgelieferten `.izl`-Dateien
+in `tests/` und `beispiele/` sind DOS-Textdateien (CP850, CR+LF,
+8.3-Dateinamen), damit sie im GEOS-Editor zeilenweise erscheinen.
 
 Weitere Testskript-Zeilen: `new NAME` (Neues Programm anlegen), `newdlg`.

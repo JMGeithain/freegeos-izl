@@ -31,7 +31,7 @@
 #include "izl.h"
 #include "izl_int.h"
 
-#define IZL_VERSION "3.1"
+#define IZL_VERSION "3.2"
 #define MAX_OPS     400     /* Zeichenbefehle je graphic-Objekt */
 
 /***********************************************************************
@@ -110,12 +110,15 @@
     ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
 }
 
-/* Datei > Neues Programm: fragt nach einem Namen (Dialog IzlNewDialog) */
+/* Datei > Neues Programm: fragt nach einem Namen (Dialog IzlNewDialog).
+   Kein "..." im Text: HINT_TRIGGER_BRINGS_UP_WINDOW laesst die
+   Oberflaeche die drei Punkte selbst anhaengen (wie bei "Info ueber
+   IZL..."), eigene Punkte wuerden doppelt erscheinen. */
 @object GenTriggerClass IzlNewTrigger = {
 @ifdef IZL_EN
-    GI_visMoniker = 'N', "New Program...";
+    GI_visMoniker = 'N', "New Program";
 @else
-    GI_visMoniker = 'N', "Neues Programm...";
+    GI_visMoniker = 'N', "Neues Programm";
 @endif
     GI_kbdAccelerator = control 'n';
     GTI_destination = @IzlNewDialog;
@@ -125,9 +128,9 @@
 
 @object GenTriggerClass IzlOpenTrigger = {
 @ifdef IZL_EN
-    GI_visMoniker = 'O', "Open Program...";
+    GI_visMoniker = 'O', "Open Program";
 @else
-    GI_visMoniker = 'f', "Programm \232ffnen...";
+    GI_visMoniker = 'f', "Programm \232ffnen";
 @endif
     GI_kbdAccelerator = control 'o';
     GTI_destination = @IzlOpenDialog;
@@ -177,9 +180,9 @@
 
 @object GenTriggerClass IzlLogTrigger = {
 @ifdef IZL_EN
-    GI_visMoniker = 'M', "Messages...";
+    GI_visMoniker = 'M', "Messages";
 @else
-    GI_visMoniker = 'M', "Meldungen...";
+    GI_visMoniker = 'M', "Meldungen";
 @endif
     GTI_destination = @IzlLogDialog;
     GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
@@ -365,11 +368,11 @@
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.1 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.2 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.1 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.2 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
 @endif
 @object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
@@ -1042,6 +1045,121 @@ static void UnloadProgram(void)
     g_menuItems = 0;
 }
 
+
+/***********************************************************************
+ *              Programmdateien: UTF-8 oder DOS-Codepage?
+ *
+ *  Der Text-Editor von FreeGEOS (und schon IZL 2.0) schreibt
+ *  IZL-Programme als DOS-Textdateien in der Codepage des Systems
+ *  (bei uns CP850). Wer ein Programm dagegen am Windows- oder
+ *  Linux-Rechner schreibt, bekommt heute fast immer UTF-8: Dort
+ *  belegt ein Umlaut zwei Bytes, und der alte Weg ueber
+ *  LocalDosToGeos machte aus jedem der beiden Bytes ein "?" -
+ *  aus "anzuenden" mit ue wurde "anz??nden".
+ *
+ *  Darum entscheidet LoadProgram jetzt beim Laden:
+ *  Ist die ganze Datei gueltiges UTF-8 (eine BOM am Anfang, wie
+ *  sie der Windows-Editor gern schreibt, wird uebersprungen),
+ *  wird sie hier in den GEOS-Zeichensatz umgesetzt. Sonst bleibt
+ *  alles wie bisher: LocalDosToGeos fuer die DOS-Codepage, damit
+ *  die im GEOS-Editor geschriebenen Dateien weiter funktionieren.
+ *  Der Linux-Host (host/izlhost.c) macht es schon genauso.
+ ***********************************************************************/
+
+/* Die obere Haelfte des GEOS-Zeichensatzes als Unicode-Zeichen:
+   Byte 128 entspricht dem ersten Eintrag, Byte 255 dem letzten.
+   Dieselbe Tabelle steht im Host (host/izlhost.c). */
+static const word IzlGeosHigh[128] = {
+    0xC4,0xC5,0xC7,0xC9,0xD1,0xD6,0xDC,0xE1,0xE0,0xE2,0xE4,0xE3,0xE5,0xE7,0xE9,0xE8,
+    0xEA,0xEB,0xED,0xEC,0xEE,0xEF,0xF1,0xF3,0xF2,0xF4,0xF6,0xF5,0xFA,0xF9,0xFB,0xFC,
+    0x2020,0xB0,0xA2,0xA3,0xA7,0x2022,0xB6,0xDF,0xAE,0xA9,0x2122,0xB4,0xA8,0x2260,0xC6,0xD8,
+    0x221E,0xB1,0x2264,0x2265,0xA5,0xB5,0x2202,0x2211,0x220F,0x3C0,0x222B,0xAA,0xBA,0x3A9,0xE6,0xF8,
+    0xBF,0xA1,0xAC,0x221A,0x192,0x2248,0x2206,0xAB,0xBB,0x2026,0xA0,0xC0,0xC3,0xD5,0x152,0x153,
+    0x2013,0x2014,0x201C,0x201D,0x2018,0x2019,0xF7,0x25CA,0xFF,0x178,0x2044,0x20AC,0x2039,0x203A,0xFB01,0xFB02,
+    0x2021,0xB7,0x201A,0x201E,0x2030,0xC2,0xCA,0xC1,0xCB,0xC8,0xCD,0xCE,0xCF,0xCC,0xD3,0xD4,
+    0xF8FF,0xD2,0xDA,0xDB,0xD9,0x131,0x2C6,0x2DC,0xAF,0x2D8,0x2D9,0x2DA,0xB8,0x2DD,0x2DB,0x2C7
+};
+
+/* Laenge einer UTF-8-Folge am Anfang von r (2, 3 oder 4), oder 0,
+   wenn dort keine gueltige Folge steht. Geprueft wird streng:
+   Folgebytes muessen 10xxxxxx sein, ueberlange Formen und
+   Zeichen oberhalb von U+10FFFF sind ungueltig. So faellt eine
+   CP850-Datei mit Umlauten sicher nicht als "UTF-8" durch. */
+static int Utf8SeqLen(const unsigned char *r, const unsigned char *end)
+{
+    unsigned long c;
+    int n, i;
+    if (r >= end) return 0;
+    if (*r >= 0xC2 && *r <= 0xDF)      { n = 2; c = *r & 0x1F; }
+    else if (*r >= 0xE0 && *r <= 0xEF) { n = 3; c = *r & 0x0F; }
+    else if (*r >= 0xF0 && *r <= 0xF4) { n = 4; c = *r & 0x07; }
+    else return 0;
+    if (r + n > end) return 0;
+    for (i = 1; i < n; i++) {
+        if ((r[i] & 0xC0) != 0x80) return 0;
+        c = (c << 6) | (r[i] & 0x3F);
+    }
+    if (n == 3 && c < 0x800) return 0;              /* ueberlang */
+    if (n == 4 && (c < 0x10000L || c > 0x10FFFFL)) return 0;
+    if (c >= 0xD800 && c <= 0xDFFF) return 0;       /* Surrogate */
+    return n;
+}
+
+/* Prueft, ob der Puffer gueltiges UTF-8 ist, und setzt ihn dann
+   an Ort und Stelle in den GEOS-Zeichensatz um. Das Ergebnis ist
+   nie laenger als die Vorlage (aus 2-4 Bytes wird 1 Byte), der
+   Puffer bleibt also gross genug. Zeichen, die GEOS nicht kennt,
+   werden zu "?". Rueckgabe: TRUE, wenn es UTF-8 war (dann ist
+   der Text fertig umgesetzt), FALSE fuer den DOS-Weg. Eine BOM
+   am Anfang zaehlt als UTF-8 und wird weggelassen. */
+static Boolean ConvertUtf8ToGeos(char *src, word size)
+{
+    unsigned char *r = (unsigned char *)src;
+    unsigned char *end = r + size;
+    unsigned char *w;
+    int any = 0;
+
+    /* Schritt 1: BOM erkennen und ueberspringen */
+    if (size >= 3 && r[0] == 0xEF && r[1] == 0xBB && r[2] == 0xBF) {
+        r += 3;
+        any = 1;
+    }
+    /* Schritt 2: die ganze Datei pruefen, noch nichts veraendern.
+       Ein einziges ungueltiges Byte bedeutet: kein UTF-8, also
+       DOS-Codepage - dann bleibt der Puffer unangetastet. */
+    {
+        unsigned char *p = r;
+        while (p < end) {
+            int n;
+            if (*p < 0x80) { p++; continue; }
+            n = Utf8SeqLen(p, end);
+            if (!n) return FALSE;
+            any = 1;
+            p += n;
+        }
+    }
+    if (!any) return FALSE;    /* reines ASCII: DOS-Weg ist gleichwertig */
+
+    /* Schritt 3: umsetzen. w bleibt immer hinter r zurueck oder
+       gleichauf, darum geht das an Ort und Stelle. */
+    w = (unsigned char *)src;
+    while (r < end) {
+        unsigned long c;
+        int n, i;
+        if (*r < 0x80) { *w++ = *r++; continue; }
+        n = Utf8SeqLen(r, end);
+        c = *r & (n == 2 ? 0x1F : (n == 3 ? 0x0F : 0x07));
+        for (i = 1; i < n; i++) c = (c << 6) | (r[i] & 0x3F);
+        r += n;
+        if (c == 0xFEFF) continue;          /* BOM mittendrin: weg */
+        for (i = 0; i < 128; i++)
+            if (IzlGeosHigh[i] == (word)c && c <= 0xFFFFL) break;
+        *w++ = (unsigned char)(i < 128 ? 128 + i : '?');
+    }
+    *w = 0;
+    return TRUE;
+}
+
 static void LoadProgram(DiskHandle disk, const char *path, const char *file)
 {
     static IzlBackend be;
@@ -1074,9 +1192,13 @@ static void LoadProgram(DiskHandle disk, const char *path, const char *file)
     FileRead(fh, src, (word)size, FALSE);
     src[size] = 0;
     FileClose(fh, FALSE);
-    /* IZL-Programme sind DOS-Textdateien (so schreibt sie auch der
-       Text-Editor): Umlaute vom DOS- in den GEOS-Zeichensatz umsetzen */
-    if (size) LocalDosToGeos(src, (word)size, '?');
+    /* Zeichensatz der Programmdatei: Gueltiges UTF-8 (vom Windows-
+       oder Linux-Rechner, BOM erlaubt) wird direkt in den GEOS-
+       Zeichensatz umgesetzt. Alles andere ist eine DOS-Textdatei,
+       wie sie der Text-Editor schreibt, und geht den alten Weg
+       ueber LocalDosToGeos (siehe ConvertUtf8ToGeos oben). */
+    if (size && !ConvertUtf8ToGeos(src, (word)size))
+        LocalDosToGeos(src, (word)size, '?');
 
     Dbg("read ok");
     /* Der neue Block muss vom UI-Thread bedient werden, wie seine Eltern

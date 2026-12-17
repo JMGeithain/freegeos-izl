@@ -29,17 +29,25 @@ Copy `freegeos/fertig/izlen.geo` (English, "IZL English") or
 *File > New Program…* (Ctrl+N) asks for a name, creates `NAME.IZL` with a
 small working example in `DOCUMENT\IZL-APPS`, loads it and opens it in the
 FreeGEOS **Text Editor**. Edit, save, then choose *File > Restart Program*
-(Ctrl+R). IZL programs are DOS text files (as written by the Text Editor
-and IZL 2.0); IZL converts umlauts from the DOS code page when loading. Build instructions (German): `freegeos/BAUEN.md`.
+(Ctrl+R). IZL programs are text files: DOS text files as written by the Text
+Editor and IZL 2.0 (IZL converts umlauts from the DOS code page when
+loading), or, since 3.2, UTF-8 files as written by Windows/Linux
+editors, with or without a BOM – umlauts come out right either way.
+File names must fit the DOS 8.3 scheme (eight characters plus `.IZL`). Build instructions (German): `freegeos/BAUEN.md`.
 
 ![English edition](bilder/02-mwst-englisch.png)
 
 ## Status
 
-Version 3.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.2 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.
+New in 3.2: UTF-8 program files (Windows/Linux editors, BOM allowed)
+are detected when loading and shown with correct umlauts; DOS text
+files from the GEOS Text Editor keep working unchanged. The bundled
+test and example programs are now DOS text files (CP850, CR+LF line
+endings, 8.3 file names) and show up line by line in the GEOS editor.
 New in 3.1: `bytesread` and `error_code` can be assigned as in IZL 2.0
 (e.g. `bytesread = 50;` before a read loop), and
 `append text, buffer, bytesread;` appends only that many bytes from a

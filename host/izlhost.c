@@ -256,6 +256,13 @@ static void utf8_to_geos(char *s)
 {
     unsigned char *r = (unsigned char *)s, *w = (unsigned char *)s;
     int i, valid = 1, any = 0;
+    /* BOM am Anfang (Windows-Editor) ueberspringen: sie ist ein
+       sicheres UTF-8-Zeichen und darf nicht als "?" im Programm
+       landen. Der Rest wird wie bisher geprueft. */
+    if (r[0] == 0xEF && r[1] == 0xBB && r[2] == 0xBF) {
+        memmove(s, s + 3, strlen(s + 3) + 1);
+        r = (unsigned char *)s; w = (unsigned char *)s;
+    }
     for (; *r; ) {
         if (*r < 0x80) { r++; continue; }
         any = 1;

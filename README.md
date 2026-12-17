@@ -21,7 +21,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.1)
+## IZL für FreeGEOS (Version 3.2)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -44,10 +44,14 @@ legt `NAME.IZL` mit einem kleinen lauffähigen Beispiel in
 FreeGEOS. Dort ändern, speichern und in IZL *Datei > Neu starten* (Strg+R)
 wählen – IZL liest die Datei dann neu ein.
 
-IZL-Programme sind DOS-Textdateien, so wie sie der Text-Editor und schon
-IZL 2.0 schreiben. IZL setzt Umlaute beim Laden vom DOS- in den
-GEOS-Zeichensatz um. Mit dem Windows-Editor geschriebene Dateien (UTF-8)
-zeigen Umlaute deshalb falsch an; ohne Umlaute geht auch der.
+IZL-Programme sind Textdateien. Der Text-Editor von FreeGEOS (und schon
+IZL 2.0) schreibt sie als DOS-Textdateien in der Codepage des Systems;
+IZL setzt Umlaute beim Laden vom DOS- in den GEOS-Zeichensatz um.
+Seit 3.2 erkennt IZL beim Laden außerdem gültiges UTF-8, wie es der
+Windows- oder Linux-Editor schreibt (auch mit BOM am Anfang), und setzt
+es ebenfalls richtig um – Umlaute stimmen auf beiden Wegen. Die
+Dateinamen müssen unter DOS ins 8.3-Schema passen (höchstens acht
+Zeichen plus `.IZL`), zum Beispiel `WEIHNACH.IZL`.
 
 Optionale Einträge in der `GEOS.INI`:
 
@@ -73,6 +77,13 @@ eines IZL-Programms stehen im Menü *Programm*.
 Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
+
+**Neu in 3.2:** UTF-8-Programmdateien (Windows-/Linux-Editor, auch mit
+BOM) werden beim Laden erkannt und mit richtigen Umlauten angezeigt;
+DOS-Textdateien aus dem GEOS-Text-Editor funktionieren unverändert
+weiter. Die mitgelieferten Test- und Beispielprogramme liegen jetzt als
+DOS-Textdateien (CP850, Zeilenenden CR+LF, 8.3-Dateinamen) vor und
+erscheinen im GEOS-Editor zeilenweise statt als ein Block.
 
 **Neu in 3.1:** `bytesread` und `error_code` dürfen wie in IZL 2.0
 beschrieben werden (z. B. `bytesread = 50;` vor einer Leseschleife);

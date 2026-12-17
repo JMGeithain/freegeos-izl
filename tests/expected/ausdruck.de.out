@@ -1,0 +1,5 @@
+[status] geladen: 0 Objekte
+> var r
+r = {14; 4; 64; 1; 0,5; 5; 1; 2; -3; -2; 2,35; -3; 2; 7; 3; 5; 30; 10; 4; 9; 120; 46369; 2; 2026; 24; 13; 0; 1; 1; 3; 42; 88,848788678342; 100; 65; 0; 6; 0; 1; 0,3; 0,333333333333}
+> var s
+s = {Welt; Halo; STRAßEäöü; Hallo Schöne Welt; viel Platz; ababab; Hallo Leute; 3,14; 42!; Wert: 2,5; 1.234.567,89; Aä; ab; Anf"uhrung; 1E+20; ; ; ; ; }
