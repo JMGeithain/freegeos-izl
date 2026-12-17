@@ -21,7 +21,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.0)
+## IZL für FreeGEOS (Version 3.1)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -73,6 +73,12 @@ eines IZL-Programms stehen im Menü *Programm*.
 Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
+
+**Neu in 3.1:** `bytesread` und `error_code` dürfen wie in IZL 2.0
+beschrieben werden (z. B. `bytesread = 50;` vor einer Leseschleife);
+`append text, puffer, bytesread;` hängt von einem Bytefeld nur die
+angegebene Anzahl Bytes an. `invoker`, `invokersub` und `curdir`
+bleiben nur lesbar.
 
 **Noch nicht unterstützt:** `move`/`position` (die GEOS-Oberfläche ordnet
 Objekte selbst an), serielle Schnittstellen (`open f, "com1:…"`),

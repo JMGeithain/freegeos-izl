@@ -75,7 +75,7 @@ Index, `invoker` den Namen, und `invoker` darf als Objekt benutzt werden
 | `call funktion;` | Funktion aufrufen (Tiefe bis 32) |
 | `get objekt, var {, anzahl};` | aus Objekt oder Datei lesen |
 | `put objekt, ausdruck {, anzahl};` | in Objekt oder Datei schreiben |
-| `append text, ausdruck;` | an Text anhängen |
+| `append text, ausdruck {, anzahl};` | an Text anhängen, mit Anzahl nur so viele Zeichen/Bytes |
 | `show obj;` `hide obj;` | ein-/ausblenden (Rahmen mit Kindern) |
 | `move obj, x, y;` | verschieben |
 | `timer obj, ticks;` | Objekt nach ticks/60 Sekunden auslösen |
@@ -97,7 +97,10 @@ light_blue light_green light_cyan light_red light_violet yellow white`
 * Zahlenvariablen: 4 Bytes im GEOS-Format WWFixed (2 Byte Bruch, 2 Byte
   Ganzzahl); mit Anzahl 1–3 nur der Ganzzahlanteil.
 * Bytefelder als Ganzes: `get f, puffer;` `put f, puffer, 3;`
-* `bytesread` enthält die Anzahl gelesener Bytes.
+  `append text, puffer, bytesread;` hängt nur die gelesenen Bytes an.
+* `bytesread` enthält die Anzahl gelesener Bytes und darf wie in
+  IZL 2.0 vorbesetzt werden (`bytesread = 50;` vor einer Leseschleife);
+  jedes `get` überschreibt den Wert.
 
 ## Ausdrücke
 
@@ -107,7 +110,11 @@ Vergleiche liefern 1 oder 0; Text wird ohne Rücksicht auf Groß/Klein
 verglichen. `&` verbindet Texte, Zahlen werden dabei in Text umgewandelt.
 
 Eingebaute Variablen: `invoker`, `invokersub`, `bytesread`, `error_code`,
-`curdir`.
+`curdir`. Beschreibbar sind `bytesread` und `error_code` (auch als
+Ziel eines `get`); `invoker`, `invokersub` und `curdir` sind nur lesbar
+(`curdir` wird mit `setdir` geändert). Unter `variables;` dürfen die
+internen Variablen nicht als eigene Variablen definiert werden; eine
+Angabe `bytesread = 50;` dort wird als Anfangswert übernommen.
 
 ### Funktionen
 

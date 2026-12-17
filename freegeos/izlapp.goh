@@ -31,7 +31,7 @@
 #include "izl.h"
 #include "izl_int.h"
 
-#define IZL_VERSION "3.0"
+#define IZL_VERSION "3.1"
 #define MAX_OPS     400     /* Zeichenbefehle je graphic-Objekt */
 
 /***********************************************************************
@@ -365,11 +365,11 @@
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.0 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.1 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.0 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.1 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
 @endif
 @object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }

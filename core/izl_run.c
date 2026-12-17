@@ -146,13 +146,90 @@ static int new_stmt(IzlInterp *ip, int kind)
 }
 
 /* ===================================================================== */
+/*  Interne Variablen                                                    */
+/* ===================================================================== */
+
+/* Welche internen Variablen darf ein Programm beschreiben?
+ * bytesread und error_code sind Statuswerte, die alte Programme
+ * vorbesetzen bzw. zuruecksetzen: Die IZL-2.0-Demo setzt z. B.
+ * "bytesread = 50;" vor ihre Leseschleife, und jedes get ueberschreibt
+ * den Wert danach mit der wirklich gelesenen Anzahl. invoker und
+ * invokersub beschreiben dagegen das gerade ausloesende Objekt und
+ * curdir das wirkliche Verzeichnis (geaendert wird es mit setdir);
+ * diese drei sind nur lesbar, eine Zuweisung ist ein klarer Fehler
+ * statt eines stillen Wegschluckens. */
+static int bvar_writable(int bv)
+{
+    return bv == BV_BYTESREAD || bv == BV_ERRORCODE;
+}
+
+static const char *bvar_name(int bv)
+{
+    switch (bv) {
+    case BV_INVOKER: return "invoker";
+    case BV_INVOKERSUB: return "invokersub";
+    case BV_BYTESREAD: return "bytesread";
+    case BV_ERRORCODE: return "error_code";
+    case BV_CURDIR: return "curdir";
+    }
+    return "?";
+}
+
+/* Wert in eine beschreibbare interne Variable schreiben. Beide
+ * beschreibbaren Variablen sind Zahlen; Text wird wie bei einer
+ * Zahlenvariable umgewandelt oder mit klarer Meldung abgelehnt. */
+static int store_bvar(IzlInterp *ip, int bv, IzlValue *v)
+{
+    double d;
+    if (!izl_tonum(ip, v, &d)) {
+        izl_err(ip, DE ? "Text kann nicht in die Zahlenvariable %s"
+                       : "Type mismatch on %s", bvar_name(bv), 0);
+        return 0;
+    }
+    if (bv == BV_BYTESREAD) ip->bytesread = d;
+    else if (bv == BV_ERRORCODE) ip->errorcode = d;
+    else {
+        izl_err(ip, DE ? "%s ist eine interne Variable und nur lesbar"
+                       : "%s is a built-in variable and read-only",
+                bvar_name(bv), 0);
+        return 0;
+    }
+    return 1;
+}
+
+/* ===================================================================== */
 /*  variables-Abschnitt                                                  */
 /* ===================================================================== */
 
 static int var_definition(IzlInterp *ip, const char *name)
 {
     int s = izl_sym_find(ip, name), i, cnt;
+    int bv = izl_bvar_lookup(name);
     Sym *sy;
+    if (bv) {
+        /* Interne Variablen nicht als eigene Variable anlegen: Ein
+         * Schatten-Symbol wuerde spaeter gelesen, waehrend get den
+         * internen Wert setzt. Eine Angabe unter variables wird bei
+         * bytesread/error_code als Anfangswert uebernommen, bei den
+         * nur lesbaren Variablen ist sie ein klarer Fehler. */
+        IzlValue v;
+        if (peek(ip, '[')) {
+            izl_err(ip, DE ? "%s ist eine interne Variable und kein Feld"
+                           : "%s is a built-in variable, not an array", name, 0);
+            return 0;
+        }
+        if (!bvar_writable(bv)) {
+            izl_err(ip, DE ? "%s ist eine interne Variable und nur lesbar (nicht unter variables definieren)"
+                           : "%s is a built-in variable and read-only (do not define it under variables)", name, 0);
+            return 0;
+        }
+        if (!expect(ip, '=')) return 0;
+        memset(&v, 0, sizeof v);
+        if (!load_eval(ip, &v)) { izl_value_free(&v); return 0; }
+        i = store_bvar(ip, bv, &v);
+        izl_value_free(&v);
+        return i && expect(ip, ';');
+    }
     if (peek(ip, '[')) {
         IzlValue v;
         ip->p++;
@@ -402,11 +479,29 @@ static int obj_modifier(IzlInterp *ip, const char *w)
 /*  Funktionen: Anweisungen uebersetzen                                  */
 /* ===================================================================== */
 
-/* Ziel einer Zuweisung oder eines get: Variable oder Feldzelle */
+/* Ziel einer Zuweisung oder eines get: Variable, Feldzelle oder
+ * beschreibbare interne Variable. Letztere hat kein Symbol; sie wird
+ * in st->sub als BV_... vermerkt und st->sym bleibt -1. */
 static int read_target(IzlInterp *ip, const char *name, Stmt *st, int allow_whole_array)
 {
     int s = izl_sym_find(ip, name);
     if (s < 0) {
+        int bv = izl_bvar_lookup(name);
+        if (bv && bvar_writable(bv)) {
+            if (peek(ip, '[')) {
+                izl_err(ip, DE ? "%s ist kein Feld" : "Non-array referenced with index", name, 0);
+                return 0;
+            }
+            st->sym = -1;
+            st->idx = -1;
+            st->sub = (unsigned char)bv;
+            return 1;
+        }
+        if (bv) {
+            izl_err(ip, DE ? "%s ist eine interne Variable und nur lesbar"
+                           : "%s is a built-in variable and read-only", name, 0);
+            return 0;
+        }
         izl_err(ip, DE ? "Unbekanntes Ziel: %s (Variable zuerst unter variables definieren)"
                        : "Unknown assign destination:%s", name, 0);
         return 0;
@@ -845,9 +940,13 @@ static int eval_str(IzlInterp *ip, int node, char *buf, int max)
 /* Wert in Variable/Feldzelle schreiben, mit Umwandlung in den Typ */
 static int store(IzlInterp *ip, Stmt *st, IzlValue *v)
 {
-    Sym *s = &ip->syms[st->sym];
+    Sym *s;
     IzlValue *dst;
     int vt;
+    /* Interne Variable als Ziel (siehe read_target): kein Symbol,
+     * die BV_...-Nummer steht in st->sub. */
+    if (st->sym < 0 && st->sub) return store_bvar(ip, st->sub, v);
+    s = &ip->syms[st->sym];
     if (st->idx >= 0) {
         double d;
         int i;
@@ -897,19 +996,21 @@ static void obj_update(IzlInterp *ip, int obj)
 
 static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
 {
-    Sym *s = &ip->syms[st->sym];
+    /* Ziel kann eine interne Variable sein (st->sym = -1, BV_... in
+     * st->sub); bytesread/error_code sind Zahlenvariablen. */
+    Sym *s = st->sym >= 0 ? &ip->syms[st->sym] : 0;
     double cnt = -1;
     long n;
     if (!o->fh) { izl_err(ip, DE ? "Datei bei get nicht ge\232ffnet." : "File not open on GET.", 0, 0); return 0; }
     if (st->e2 >= 0 && !eval_num(ip, st->e2, &cnt)) return 0;
-    if (s->kind == S_ARR && s->isbyte && st->idx < 0) {
+    if (s && s->kind == S_ARR && s->isbyte && st->idx < 0) {
         long want = cnt >= 0 ? (long)cnt : s->count;
         if (want > s->count) { izl_err(ip, DE ? "Zu viele Bytes f\237r Feld" : "Text too large for byte array.", 0, 0); return 0; }
         n = ip->be.fread_(ip->be.user, o->fh, s->bytes, want);
         ip->bytesread = (double)(n < 0 ? 0 : n);
         return 1;
     }
-    if ((st->idx < 0 ? s->vtype : s->vtype) == IZL_T_STR) {
+    if (s && s->vtype == IZL_T_STR) {
         char buf[IZL_MAX_STR];
         long k = 0;
         IzlValue v;
@@ -1046,7 +1147,9 @@ static int exec(IzlInterp *ip, int pc)
             IzlValue v;
             memset(&v, 0, sizeof v);
             if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
-            if (st->sym >= 0 && !store(ip, st, &v)) { izl_value_free(&v); return 0; }
+            /* Ziel: Symbol oder interne Variable (st->sub); bei der
+             * reinen eval-Anweisung gibt es gar kein Ziel. */
+            if ((st->sym >= 0 || st->sub) && !store(ip, st, &v)) { izl_value_free(&v); return 0; }
             izl_value_free(&v);
             break;
         }
@@ -1069,7 +1172,9 @@ static int exec(IzlInterp *ip, int pc)
             {
                 char buf[IZL_MAX_STR];
                 IzlValue v;
-                Sym *s = &ip->syms[st->sym];
+                /* Ziel kann eine interne Variable sein (kein Symbol);
+                 * bytesread/error_code sind Zahlenvariablen. */
+                Sym *s = st->sym >= 0 ? &ip->syms[st->sym] : 0;
                 int ok;
                 memset(&v, 0, sizeof v);
                 if (o->type == IZL_O_FRAME || o->type == IZL_O_GRAPHIC) {
@@ -1084,13 +1189,13 @@ static int exec(IzlInterp *ip, int pc)
                 } else if (o->type == IZL_O_VALUE && o->content.type == IZL_T_NUM) {
                     izl_num_to_str(o->content.num, buf, -1, 0);
                 } else izl_tostr(ip, &o->content, buf, sizeof buf);
-                if (s->kind == S_ARR && s->isbyte && st->idx < 0) {
+                if (s && s->kind == S_ARR && s->isbyte && st->idx < 0) {
                     int k, l = (int)strlen(buf);
                     if (l > s->count) { izl_err(ip, DE ? "Text zu lang f\237r Bytefeld." : "Text too large for byte array.", 0, 0); return 0; }
                     for (k = 0; k < l; k++) s->bytes[k] = (unsigned char)buf[k];
                     break;
                 }
-                if (s->vtype == IZL_T_NUM || (o->type == IZL_O_VALUE && s->vtype != IZL_T_STR)) {
+                if (!s || s->vtype == IZL_T_NUM || (o->type == IZL_O_VALUE && s->vtype != IZL_T_STR)) {
                     double d;
                     if (!izl_str_to_num(buf, &d, &ip->loc)) {
                         if (buf[0]) { izl_err(ip, DE ? "Eingabe ist keine Zahl (get)." : "Type mismatch on GET.", 0, 0); return 0; }
@@ -1119,17 +1224,56 @@ static int exec(IzlInterp *ip, int pc)
                 return 0;
             }
             memset(&v, 0, sizeof v);
-            if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
-            if (st->kind == ST_APPEND) {
-                char a[IZL_MAX_STR], b[IZL_MAX_STR];
-                int la;
-                izl_obj_text(ip, obj, a, sizeof a);
-                if (v.type == IZL_T_NUM) izl_num_to_str(v.num, b, -1, &ip->numloc);
-                else izl_tostr(ip, &v, b, sizeof b);
-                la = (int)strlen(a);
-                izl_strlcpy(a + la, b, (int)sizeof a - la);
-                izl_vstr(&o->content, a);
-            } else if (o->type == IZL_O_VALUE) {
+            {
+                /* Anzahl hinter dem Ausdruck, z. B. in
+                 * "append lines, rawbuf, bytesread;": Sie begrenzt,
+                 * wie viele Bytes/Zeichen wirklich uebernommen werden.
+                 * Ein Bytefeld als Ganzes ist kein Ausdruckswert
+                 * ("Feld ohne Index"), darum wird es hier wie bei
+                 * put in eine Datei gesondert behandelt. */
+                double cnt = -1;
+                Node *en = &ip->nodes[st->e1];
+                char b[IZL_MAX_STR];
+                int have_text = 0;
+                if (st->e2 >= 0 && !eval_num(ip, st->e2, &cnt)) return 0;
+                if (en->kind == N_VAR && ip->syms[en->sym].kind == S_ARR) {
+                    Sym *s = &ip->syms[en->sym];
+                    long want, k;
+                    if (!s->isbyte) { izl_err(ip, DE ? "Nur Bytefelder als Ganzes schreiben" : "PUT byte array to non-file/text object.", 0, 0); return 0; }
+                    if (o->type == IZL_O_VALUE) { izl_err(ip, DE ? "Bytefeld kann nicht in ein value-Objekt" : "Byte array cannot go into a value object", 0, 0); return 0; }
+                    want = cnt >= 0 ? (long)cnt : s->count;
+                    if (want > s->count) want = s->count;
+                    if (want > IZL_MAX_STR - 1) want = IZL_MAX_STR - 1;
+                    if (want < 0) want = 0;
+                    /* Textobjekte halten C-Zeichenketten: Ein Nullbyte
+                     * im Feld beendet den uebernommenen Abschnitt. */
+                    for (k = 0; k < want && s->bytes[k]; k++) b[k] = (char)s->bytes[k];
+                    b[k] = 0;
+                    have_text = 1;
+                } else {
+                    if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
+                    if (st->kind == ST_APPEND || (cnt >= 0 && o->type != IZL_O_VALUE)) {
+                        if (v.type == IZL_T_NUM) izl_num_to_str(v.num, b, -1, &ip->numloc);
+                        else izl_tostr(ip, &v, b, sizeof b);
+                        if (cnt >= 0 && cnt < (double)strlen(b)) b[(long)cnt < 0 ? 0 : (long)cnt] = 0;
+                        have_text = 1;
+                    }
+                }
+                if (have_text) {
+                    if (st->kind == ST_APPEND) {
+                        char a[IZL_MAX_STR];
+                        int la;
+                        izl_obj_text(ip, obj, a, sizeof a);
+                        la = (int)strlen(a);
+                        izl_strlcpy(a + la, b, (int)sizeof a - la);
+                        izl_vstr(&o->content, a);
+                    } else izl_vstr(&o->content, b);
+                    izl_value_free(&v);
+                    obj_update(ip, obj);
+                    break;
+                }
+            }
+            if (o->type == IZL_O_VALUE) {
                 double d;
                 if (!izl_tonum(ip, &v, &d) && !(v.type == IZL_T_STR && izl_str_to_num(v.str, &d, &ip->loc))) {
                     izl_value_free(&v);
@@ -1389,7 +1533,30 @@ void izl_obj_text(IzlInterp *ip, int obj, char *buf, int max)
 const char *izl_var_dump(IzlInterp *ip, const char *name, char *buf, int max)
 {
     int s = izl_sym_find(ip, name);
-    if (s < 0) { izl_strlcpy(buf, "?", max); return buf; }
+    if (s < 0) {
+        /* Interne Variablen haben kein Symbol, sollen in der
+         * Testausgabe aber trotzdem ihren Wert zeigen. */
+        int bv = izl_bvar_lookup(name);
+        IzlValue v;
+        if (!bv) { izl_strlcpy(buf, "?", max); return buf; }
+        memset(&v, 0, sizeof v);
+        if (bv == BV_BYTESREAD) izl_vnum(&v, ip->bytesread);
+        else if (bv == BV_ERRORCODE) izl_vnum(&v, ip->errorcode);
+        else if (bv == BV_CURDIR) izl_vstr(&v, ip->curdir);
+        else if (bv == BV_INVOKERSUB)
+            izl_vnum(&v, ip->invoker >= 0 && ip->objs[ip->invoker].index >= 0
+                         ? (double)ip->objs[ip->invoker].index : 0.0);
+        else izl_vstr(&v, ip->invoker >= 0 ? ip->syms[ip->objs[ip->invoker].sym].name : "");
+        if (v.type == IZL_T_STR) {
+            int l;
+            buf[0] = '"';
+            izl_strlcpy(buf + 1, v.str ? v.str : "", max - 2);
+            l = (int)strlen(buf);
+            if (l < max - 1) { buf[l] = '"'; buf[l + 1] = 0; }
+        } else izl_tostr(ip, &v, buf, max);
+        izl_value_free(&v);
+        return buf;
+    }
     if (ip->syms[s].kind == S_VAR) {
         if (ip->syms[s].val.type == IZL_T_STR) {
             int l;

@@ -1,0 +1,47 @@
+# Interne Variablen: bytesread und error_code sind beschreibbar,
+# append mit Bytefeld und Anzahl haengt nur die gelesenen Bytes an.
+# Die Schleife bildet das Muster alter IZL-Programme nach: bytesread
+# wird vor der Schleife auf die Blockgroesse gesetzt, jedes get
+# ueberschreibt den Wert mit der wirklich gelesenen Anzahl.
+variables;
+puffer[50] = $0;
+anzahl = 0;
+code = 0;
+danach = 0;
+end;
+
+frame haupt; vertical; box; center_h; end;
+text ausgabe, haupt; char_size 40, 5; display ""; end;
+label status, haupt; display ""; end;
+text eingabe, haupt; char_size 10, 1; display "42"; end;
+
+file f; end;
+menu_item laufen; end;
+
+function startup;
+open f, "intern.dat";
+put f, "12345678901234567890123456789012345678901234567890";
+put f, "abcdefghijklmnopqrstuvw";
+close f;
+end;
+
+function laufen;
+open f, "intern.dat";
+put ausgabe, "";
+anzahl = 0;
+bytesread = 50;
+while bytesread = 50;
+  get f, puffer, 50;
+  if bytesread > 0;
+    append ausgabe, puffer, bytesread;
+    anzahl = anzahl + bytesread;
+  end_if;
+end_while;
+close f;
+append ausgabe, "XYZ", 2;
+put status, puffer, 5;
+error_code = 7;
+code = error_code;
+get eingabe, bytesread;
+danach = bytesread;
+end;

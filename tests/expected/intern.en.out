@@ -1,0 +1,21 @@
+[status] geladen: 6 Objekte
+> click laufen
+[anzeige] ausgabe = ""
+[anzeige] ausgabe = "12345678901234567890123456789012345678901234567890"
+[anzeige] ausgabe = "12345678901234567890123456789012345678901234567890abcdefghijklmnopqrstuvw"
+[anzeige] ausgabe = "12345678901234567890123456789012345678901234567890abcdefghijklmnopqrstuvwXY"
+[anzeige] status = "abcde"
+> var anzahl
+anzahl = 73
+> var code
+code = 7
+> var danach
+danach = 42
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ]
+    text ausgabe "12345678901234567890123456789012345678901234567890abcdefghijklmnopqrstuvwXY" chars 40x5
+    label status "abcde"
+    text eingabe "42" chars 10x1
+Menü:
+  menu_item laufen ""

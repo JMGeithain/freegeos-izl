@@ -36,10 +36,14 @@ and IZL 2.0); IZL converts umlauts from the DOS code page when loading. Build in
 
 ## Status
 
-Version 3.0 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.
+New in 3.1: `bytesread` and `error_code` can be assigned as in IZL 2.0
+(e.g. `bytesread = 50;` before a read loop), and
+`append text, buffer, bytesread;` appends only that many bytes from a
+byte array. `invoker`, `invokersub` and `curdir` stay read-only.
 The interpreter core (`core/`, plain C89) has all IZL 2.0 statements,
 objects and built-in functions and is tested on Linux with a command-line
 host. Not yet supported: `move`/`position`, serial ports, WAV files, old

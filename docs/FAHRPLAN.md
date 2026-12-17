@@ -9,7 +9,7 @@
       Zerleger, Ausdrücke mit dem Vorrang der Parse-Library, alle
       dokumentierten Funktionen, Objekte, Dateien, Grafik, Zeitgeber
 - [x] Deutsche und englische Zahlen (Anzeige, Eingabe, `FORMAT`, `EVAL`)
-- [x] Kommandozeilen-Host und Tests (`make test`, 14 Läufe deutsch/englisch)
+- [x] Kommandozeilen-Host und Tests (`make test`, 16 Läufe deutsch/englisch)
 - [x] Alle 17 Beispielprogramme aus den Paketen laden fehlerfrei
 
 ## Erledigt (Stufe 2a): FreeGEOS-Anwendung 3.0
@@ -20,6 +20,12 @@
       Grafik über GenView, Zeitgeber, Dateien, Systemklänge
 - [x] Fenster nach Inhalt, kein Statusfenster, Meldungen/Trace auf Wunsch
 - [x] in FreeGEOS geprüft: MWST, Poker-Automat, Zeigerinstrument
+
+## Erledigt (Version 3.1)
+
+- [x] `bytesread`/`error_code` beschreibbar wie in IZL 2.0 (Demo-Programm
+      setzt `bytesread = 50;` vor die Leseschleife), `append` mit
+      Bytefeld und Anzahl; Regressionstest `tests/intern.izl`
 
 ## Offen für FreeGEOS
 
