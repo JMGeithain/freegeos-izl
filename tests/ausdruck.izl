@@ -1,0 +1,63 @@
+# Ausdruecke, Vorrang und eingebaute Funktionen
+variables;
+r[40] = 0;
+s[20] = "";
+end;
+
+function startup;
+r[0] = 2 + 3 * 4;          # 14
+r[1] = -2 ^ 2;             # 4  (Vorzeichen bindet staerker als ^, wie Parse-Library)
+r[2] = 2 ^ 3 ^ 2;          # 64 (links assoziativ)
+r[3] = 7 % 3;              # 1  Rest
+r[4] = 50%;                # 0.5 Prozent
+r[5] = 10 - 2 - 3;         # 5
+r[6] = 1 + 2 = 3;          # 1 (Vergleich zuletzt)
+r[7] = 7 % 3 + 1;          # 2 (% bindet staerker als +)
+r[8] = int(-2.5);          # -3
+r[9] = trunc(-2.5);        # -2
+r[10] = round(2.345, 2);   # 2.35
+r[11] = round(-2.5);       # -3
+r[12] = mod(17, 5);        # 2
+r[13] = sqrt(16) + abs(-3);# 7
+r[14] = find("lo", "Hallo Welt", 0);   # 3 (ab 0 gezaehlt)
+r[15] = length("GrÅ·e");   # 5
+r[16] = choose(2, 10, 20, 30);  # 30
+r[17] = sum(1, 2, 3, 4);   # 10
+r[18] = avg(2, 4, 6);      # 4
+r[19] = max(3, 9, 1);      # 9
+r[20] = fact(5);           # 120
+r[21] = date(2026, 12, 14);# Kennzahl
+r[22] = weekday(date(2026, 12, 14));   # 2 = Montag
+r[23] = year(datevalue("24.12.2026")); # 2026
+r[24] = day(datevalue("12/24/2026"));  # 24
+r[25] = hour(time(13, 45, 0));         # 13
+r[26] = and(1, 0);         # 0
+r[27] = or(1, 0);          # 1
+r[28] = iserr(1 / 0);      # 1
+r[29] = value("1.5") * 2;  # 3
+r[30] = eval("6*7");       # 42
+r[31] = pmt(1000, 0.01, 12);
+r[32] = sln(1000, 100, 9); # 100
+r[33] = code("A");         # 65
+r[34] = randomn(1);        # 0
+r[35] = "5" + 1;           # 6 (Text mit Zahl)
+r[36] = exact("a", "A");   # 0
+r[37] = "abc" = "ABC";     # 1 (ohne Gross/Klein)
+r[38] = 0.1 + 0.2;         # 0.3
+r[39] = 1/3;
+s[0] = mid("Hallo Welt", 6, 4);     # Welt
+s[1] = left("Hallo", 2) & right("Hallo", 2);  # Halo
+s[2] = upper("stra·e") & lower("éôö");
+s[3] = proper("hallo schîne welt");
+s[4] = trim("  viel    Platz  ");
+s[5] = repeat("ab", 3);
+s[6] = replace("Hallo Welt", 6, 4, "Leute");
+s[7] = string(3.14159, 2);
+s[8] = string(42, 0) & "!";
+s[9] = "Wert: " & 2.5;
+s[10] = format(1234567.891, 2);
+s[11] = char(65) & char(138);
+s[12] = clean("a" & char(9) & "b");
+s[13] = "Anf\"uhrung";
+s[14] = string(1e20, -1);
+end;

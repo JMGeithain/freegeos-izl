@@ -31,7 +31,7 @@ value zahl, haupt; display 5; end;
 frame versteckt; hidden; end;
 button wecker, versteckt; end;
 
-menu_item zuruecksetzen; display "ZurÃ¼cksetzen"; end;
+menu_item zuruecksetzen; display "Zurcksetzen"; end;
 menu_item rekursion; display "Rekursion"; end;
 menu_item lesen; end;
 menu_item ohnefunktion; end;
