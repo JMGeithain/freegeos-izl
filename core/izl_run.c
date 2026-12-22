@@ -1000,6 +1000,134 @@ static void obj_update(IzlInterp *ip, int obj)
 
 /* Datei-/Seriell-Ein- und Ausgabe ------------------------------------- */
 
+/* Zeichensatz fuer Textdateien: IZL-Programme und Textobjekte
+   arbeiten im GEOS-Zeichensatz, Textdateien auf der Platte sind
+   DOS-Dateien (Codepage 850, wie sie der Text-Editor schreibt,
+   Zeilenende CR+LF). Darum setzt get in eine Textvariable die
+   gelesenen Bytes von DOS nach GEOS um und put aus einem Text
+   umgekehrt, sonst stand "Gr\237\247e" aus einer DOS-Datei als
+   "Gr\201'e" im Textobjekt. Bytefelder und Zahlen bleiben roh
+   (Block-Lesen wie in der Demo, Binaerdaten), nur der Textweg wird
+   umgesetzt. Zeichen ohne Entsprechung werden zu "?".
+   Tabellen: Index = Byte - 128.
+
+   Bernd meldete zu 3.5, das Textformat einzulesender Dateien
+   scheine sich "von DOS nach Windows" geaendert zu haben. Zwei
+   Ursachen sind in 3.6 behoben: put schrieb einen Zeilenumbruch
+   nur als CR in die Datei (kein DOS-Text mehr, Editoren zeigten
+   eine Zeile), und eine UTF-8-Textdatei vom Windows-/Linux-
+   Rechner wurde als CP850 gelesen und ihre Umlaute gingen
+   kaputt. Jetzt gilt:
+   - put schreibt jeden Umbruch als CR+LF (DOS-Text), egal ob im
+     Text CR, LF oder CR+LF steht.
+   - TXT-Dateien benutzen das Standard-DOS-Textformat von damals:
+     CP850 und CR+LF, beim Lesen wie beim Schreiben, wie IZL 2
+     und PC/GEOS es taten (Johannes' Vorgabe vom 22.12.2026).
+     Kein Windows-ANSI und kein reines CR oder LF als
+     Schreibformat. Nur als Lese-Toleranz wird eine gueltige
+     UTF-8-Datei (Windows-/Linux-Editor) erkannt und umgesetzt;
+     geschrieben wird trotzdem immer DOS-Format. Wer Bytes roh
+     braucht, liest in ein Bytefeld - dort wird nie umgesetzt. */
+static const unsigned char dos2geos[128] = {
+    130,159,142,137,138,136,140,141,144,145,143,149,148,147,128,129,
+    131,190,174,153,154,152,158,157,216,133,134,191,163,175,63,196,
+    135,146,151,156,150,132,187,188,192,168,194,63,63,193,199,200,
+    63,63,63,63,63,231,229,203,169,63,63,63,63,162,180,63,
+    63,63,63,63,63,63,139,204,63,63,63,63,63,63,63,63,
+    63,63,230,232,233,245,234,235,236,63,63,63,63,63,237,63,
+    238,167,239,241,155,205,181,63,63,242,243,244,63,63,248,171,
+    63,177,63,63,166,164,214,252,161,172,225,63,63,63,63,202
+};
+static const unsigned char geos2dos[128] = {
+    142,143,128,144,165,153,154,160,133,131,132,198,134,135,130,138,
+    136,137,161,141,140,139,164,162,149,147,148,228,163,151,150,129,
+    63,248,189,156,245,63,244,225,169,184,63,239,249,63,146,157,
+    63,241,63,63,190,230,63,63,63,63,63,166,167,63,145,155,
+    168,173,170,63,159,63,63,174,175,63,255,183,199,229,63,63,
+    63,63,63,63,63,63,246,63,152,63,63,63,63,63,63,63,
+    63,250,63,63,63,182,210,181,211,212,214,215,216,222,224,226,
+    63,227,233,234,235,213,63,63,238,63,63,63,247,63,63,63
+};
+/* Die obere Haelfte des GEOS-Zeichensatzes als Unicode-Zeichen
+   (Byte 128 = erster Eintrag). Damit lassen sich Windows-1252-
+   und UTF-8-Texte in den GEOS-Zeichensatz umsetzen; dieselbe
+   Tabelle steht in freegeos/izlapp.goh und host/izlhost.c. */
+static const unsigned short geos_high[128] = {
+    0xC4,0xC5,0xC7,0xC9,0xD1,0xD6,0xDC,0xE1,0xE0,0xE2,0xE4,0xE3,0xE5,0xE7,0xE9,0xE8,
+    0xEA,0xEB,0xED,0xEC,0xEE,0xEF,0xF1,0xF3,0xF2,0xF4,0xF6,0xF5,0xFA,0xF9,0xFB,0xFC,
+    0x2020,0xB0,0xA2,0xA3,0xA7,0x2022,0xB6,0xDF,0xAE,0xA9,0x2122,0xB4,0xA8,0x2260,0xC6,0xD8,
+    0x221E,0xB1,0x2264,0x2265,0xA5,0xB5,0x2202,0x2211,0x220F,0x3C0,0x222B,0xAA,0xBA,0x3A9,0xE6,0xF8,
+    0xBF,0xA1,0xAC,0x221A,0x192,0x2248,0x2206,0xAB,0xBB,0x2026,0xA0,0xC0,0xC3,0xD5,0x152,0x153,
+    0x2013,0x2014,0x201C,0x201D,0x2018,0x2019,0xF7,0x25CA,0xFF,0x178,0x2044,0x20AC,0x2039,0x203A,0xFB01,0xFB02,
+    0x2021,0xB7,0x201A,0x201E,0x2030,0xC2,0xCA,0xC1,0xCB,0xC8,0xCD,0xCE,0xCF,0xCC,0xD3,0xD4,
+    0xF8FF,0xD2,0xDA,0xDB,0xD9,0x131,0x2C6,0x2DC,0xAF,0x2D8,0x2D9,0x2DA,0xB8,0x2DD,0x2DB,0x2C7
+};
+static int geos_of_unicode(unsigned long c)
+{
+    int i;
+    if (c < 128) return (int)c;
+    for (i = 0; i < 128; i++)
+        if (geos_high[i] == c) return 128 + i;
+    return '?';
+}
+
+/* Text aus einer Datei in den GEOS-Zeichensatz umsetzen. Rueckgabe
+   ist die neue Laenge (UTF-8 wird kuerzer). Standard ist das
+   DOS-Textformat von damals (CP850, CR+LF) wie in IZL 2. Nur
+   gueltiges UTF-8 mit mindestens einer Mehrbyte-Folge wird als
+   Lese-Toleranz erkannt (BOM wird weggelassen), damit eine am
+   Windows-/Linux-Rechner geschriebene Datei nicht kaputtgeht;
+   zurueckgeschrieben wird sie dann im DOS-Format. */
+static long text_from_dos(char *buf, long n)
+{
+    long i, w;
+    int utf8 = 1, multi = 0;
+    /* UTF-8 streng pruefen, wie beim Laden von Programmen */
+    for (i = 0; i < n; ) {
+        unsigned c = (unsigned char)buf[i];
+        int k, need;
+        if (c < 0x80) { i++; continue; }
+        if (c >= 0xC2 && c <= 0xDF) need = 2;
+        else if (c >= 0xE0 && c <= 0xEF) need = 3;
+        else if (c >= 0xF0 && c <= 0xF4) need = 4;
+        else { utf8 = 0; break; }
+        if (i + need > n) { utf8 = 0; break; }
+        for (k = 1; k < need; k++)
+            if (((unsigned char)buf[i + k] & 0xC0) != 0x80) { utf8 = 0; break; }
+        if (!utf8) break;
+        multi = 1;
+        i += need;
+    }
+    if (utf8 && multi) {
+        w = 0;
+        for (i = 0; i < n; ) {
+            unsigned c = (unsigned char)buf[i];
+            unsigned long u;
+            int k, need;
+            if (c < 0x80) { buf[w++] = buf[i++]; continue; }
+            need = c <= 0xDF ? 2 : (c <= 0xEF ? 3 : 4);
+            u = c & (need == 2 ? 0x1F : (need == 3 ? 0x0F : 0x07));
+            for (k = 1; k < need; k++)
+                u = (u << 6) | ((unsigned char)buf[i + k] & 0x3F);
+            i += need;
+            if (u == 0xFEFF) continue;      /* BOM */
+            buf[w++] = (char)geos_of_unicode(u);
+        }
+        return w;
+    }
+    for (i = 0; i < n; i++)
+        if ((unsigned char)buf[i] >= 128)
+            buf[i] = (char)dos2geos[(unsigned char)buf[i] - 128];
+    return n;
+}
+static void text_to_dos(char *buf, long n)
+{
+    long i;
+    for (i = 0; i < n; i++)
+        if ((unsigned char)buf[i] >= 128)
+            buf[i] = (char)geos2dos[(unsigned char)buf[i] - 128];
+}
+
 static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
 {
     /* Ziel kann eine interne Variable sein (st->sym = -1, BV_... in
@@ -1028,23 +1156,41 @@ static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
             if (k < 0) k = 0;
             ip->bytesread = (double)k;
         } else {
+            /* Zeilenweise lesen (get ohne Anzahl): Die Zeile wird
+               MIT ihrem Umbruch geliefert, als einzelnes \r am Ende
+               (das Absatzzeichen der GEOS-Textobjekte). Programme
+               wie der Text File Reader haengen jede gelesene Zeile
+               mit append an ein Textobjekt; ohne den Umbruch
+               klebten alle Zeilen aneinander (Bernds Fund).
+               Ob die Datei CR+LF, nur LF oder nur CR benutzt, ist
+               gleich: heraus kommt immer genau ein \r. Die letzte
+               Zeile ohne Umbruch bekommt auch keines angehaengt.
+               bytesread zaehlt weiter die wirklich gelesenen
+               Datei-Bytes einschliesslich CR/LF. Wer den Umbruch
+               nicht will, liest mit Anzahl (get f, var, n;) oder
+               in ein Bytefeld - dort wird nichts eingefuegt, damit
+               Block-Lesen wie in der Demo unveraendert bleibt. */
             char c;
             long total = 0;
-            while (k < IZL_MAX_STR - 1 && ip->be.fread_(ip->be.user, o->fh, &c, 1) == 1) {
+            int ended = 0;
+            while (k < IZL_MAX_STR - 2 && ip->be.fread_(ip->be.user, o->fh, &c, 1) == 1) {
                 total++;
-                if (c == '\n') break;
+                if (c == '\n') { ended = 1; break; }
                 if (c == '\r') {
                     char c2;
                     if (ip->be.fread_(ip->be.user, o->fh, &c2, 1) == 1) {
                         if (c2 == '\n') total++;
                         else ip->be.fseek_(ip->be.user, o->fh, -1, 1);
                     }
+                    ended = 1;
                     break;
                 }
                 buf[k++] = c;
             }
+            if (ended) buf[k++] = '\r';
             ip->bytesread = (double)total;
         }
+        k = text_from_dos(buf, k);
         buf[k] = 0;
         izl_vstr(&v, buf);
         k = store(ip, st, &v);
@@ -1094,9 +1240,38 @@ static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
     memset(&v, 0, sizeof v);
     if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
     if (v.type == IZL_T_STR) {
-        long len = (long)strlen(v.str);
+        /* Text in eine Datei: GEOS-Zeichensatz nach DOS umsetzen
+           (Gegenstueck zu get, siehe Tabellen oben), damit die
+           Datei im Text-Editor richtige Umlaute zeigt. Gearbeitet
+           wird auf einer Kopie im Arbeits-Puffer, der Wert der
+           Variablen bleibt unveraendert. */
+        long len = (long)strlen(v.str), i, start;
+        char *b = ip->scratch1;
+        if (len > IZL_MAX_STR - 1) len = IZL_MAX_STR - 1;
+        memcpy(b, v.str, (size_t)len);
+        text_to_dos(b, len);
         if (cnt >= 0 && cnt < len) len = (long)cnt;
-        ip->be.fwrite_(ip->be.user, o->fh, v.str, len);
+        /* Zeilenumbruch als CR+LF schreiben (DOS-Text, wie ihn der
+           Text-Editor und IZL 2 erzeugen). Im Programmtext steht
+           ein Umbruch als einzelnes CR (Absatzzeichen der
+           Textobjekte, so liefert ihn auch get zeilenweise); bis
+           3.5 landete er als blosses CR in der Datei, und die war
+           dann kein DOS-Text mehr (Bernds Fund). CR, LF und CR+LF
+           im Text werden alle zu genau einem CR+LF. Wer einzelne
+           Steuerbytes roh schreiben will, nimmt ein Bytefeld oder
+           put mit Zahl und Anzahl - das bleibt unveraendert. */
+        start = 0;
+        for (i = 0; i < len; i++) {
+            if (b[i] == '\r' || b[i] == '\n') {
+                if (i > start)
+                    ip->be.fwrite_(ip->be.user, o->fh, b + start, i - start);
+                ip->be.fwrite_(ip->be.user, o->fh, "\r\n", 2);
+                if (b[i] == '\r' && i + 1 < len && b[i + 1] == '\n') i++;
+                start = i + 1;
+            }
+        }
+        if (len > start)
+            ip->be.fwrite_(ip->be.user, o->fh, b + start, len - start);
     } else {
         unsigned char b[4];
         long want = cnt >= 0 ? (long)cnt : 4, iv;
@@ -1310,7 +1485,19 @@ static int exec(IzlInterp *ip, int pc)
             } else if (st->sub == 3) {
                 double x;
                 if (!eval_num(ip, st->e1, &x)) return 0;
+                /* set ..., pen_width, wert: Strichstaerke in Pixeln.
+                   Sie gilt ab dem naechsten draw-Befehl fuer Linien und
+                   fuer die Umrisse von Rechteck und Ellipse; gefuellte
+                   Formen (fill) haben keinen Strich und bleiben gleich.
+                   0 oder negativ waere unsichtbar und wird darum 1,
+                   mehr als 255 passt nicht in das Byte, in dem die
+                   Oberflaeche die Staerke je Zeichenbefehl speichert.
+                   Darum schon hier im Kern auf 1..255 begrenzen, damit
+                   Kern, Oberflaeche und Host denselben Wert sehen und
+                   kein Programm mit einem Riesenwert Schaden anrichtet. */
                 o->penw = (int)x;
+                if (o->penw < 1) o->penw = 1;
+                if (o->penw > 255) o->penw = 255;
             } else {
                 memset(&v, 0, sizeof v);
                 if (!eval_ok(ip, st->e1, &v)) { izl_value_free(&v); return 0; }
@@ -1374,7 +1561,10 @@ static int exec(IzlInterp *ip, int pc)
             if (o->fh && ip->be.fclose_) { ip->be.fclose_(ip->be.user, o->fh); o->fh = 0; }
             o->fh = ip->be.fopen_ ? ip->be.fopen_(ip->be.user, f, &err) : 0;
             ip->errorcode = err;
-            if (!o->fh) { izl_err(ip, DE ? "Fehler beim \231ffnen von %s" : "Error opening %s", f, 0); return 0; }
+            /* \205 ist das grosse Oe im GEOS-Zeichensatz (\232 waere
+               das kleine oe, \231 ein o mit Zirkumflex - genau der
+               Fehler, den Bernd im Forum gezeigt hat). */
+            if (!o->fh) { izl_err(ip, DE ? "Fehler beim \205ffnen von %s" : "Error opening %s", f, 0); return 0; }
             break;
         }
         case ST_CLOSE: {

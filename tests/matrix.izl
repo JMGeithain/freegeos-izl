@@ -1,0 +1,104 @@
+# MATRIX.IZL - Rundlauf-Matrix fuer .IZT
+# Benutzt moeglichst viele Sprachmittel, damit der Rundlauf
+# IZL -> .IZT -> laden -> laeuft in run_tests.sh jeden Abbruch
+# zeigt: Objekte aller Art, Geometrie, set/draw/fill, move,
+# hide/show, seek, copy/rename/delete, eval, timer, play.
+variables;
+  zahl = 3;
+  text = "Matrix";
+  werte[3] = 1, 2, 3;
+  namen[2] = "a", "b";
+  puffer[16] = $0;
+  erg = 0;
+  i = 0;
+end;
+
+frame haupt;
+  vertical;
+  box;
+  center_h;
+  wrap 40;
+end;
+label anzeige, haupt;
+  display "bereit";
+  position 1, 1;
+end;
+value eingabe, haupt;
+  display 9;
+  char_size 8, 1;
+end;
+text notiz, haupt;
+  char_size 30, 3;
+  display "Notiz";
+end;
+graphic bild, haupt;
+  pixel_size 120, 60;
+end;
+button knopf, haupt;
+  display "Los";
+end;
+frame versteckt;
+  hidden;
+end;
+button spaeter, versteckt;
+  display "Spaeter";
+end;
+menu_item info;
+  display "Info";
+  invokes infofunk;
+end;
+file f;
+end;
+filesel auswahl, haupt;
+end;
+
+function infofunk;
+  put anzeige, "Info " & text;
+end;
+
+function knopf;
+  get eingabe, zahl;
+  erg = 0;
+  i = 0;
+  while i < 3;
+    erg = erg + werte[i] * zahl;
+    i = i + 1;
+  end_while;
+  if erg > 10;
+    put anzeige, namen[1] & " " & string(erg, 0);
+  else;
+    put anzeige, "klein";
+  end_if;
+  set bild, pen_width, 3;
+  set bild, pen_color, 2;
+  set bild, fill_color, 4;
+  set bild, pen, 1, 1;
+  draw bild, line, 50, 30;
+  draw bild, rectangle, 40, 20;
+  fill bild, ellipse, 30, 15;
+  move anzeige, 2, 2;
+  hide spaeter;
+  show spaeter;
+  open f, "matrix.dat";
+  put f, "Daten\n";
+  put f, puffer, 4;
+  seek_start f, 0;
+  get f, puffer, 4;
+  seek_end f, 0;
+  seek_here f, 0;
+  close f;
+  copy "matrix.dat", "matrix2.dat";
+  rename "matrix2.dat", "matrix3.dat";
+  delete "matrix3.dat";
+  eval "erg = erg + 1";
+  timer spaeter, 5;
+  play "notify";
+end;
+
+function spaeter;
+  put anzeige, "fertig " & string(erg, 0);
+end;
+
+function startup;
+  put anzeige, "Start " & text;
+end;

@@ -1,0 +1,8 @@
+tree
+click knopf
+tick 20
+type eingabe 0
+click knopf
+tick 20
+click info
+var summe

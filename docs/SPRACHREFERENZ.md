@@ -60,6 +60,10 @@ Objektanweisungen: `display ausdruck; invokes funktion; hidden;
 position x, y; char_size b, h; pixel_size b, h; box; horizontal; vertical;
 top; bottom; hug_left; hug_right; center_h; center_v; wrap anzahl;`
 
+`position x, y;` setzt das Objekt von Anfang an an diese Stelle in
+seinem Elternobjekt (wie `move`, siehe unten); das Elternobjekt muss
+groß genug sein, z. B. mit `pixel_size` am `frame`.
+
 Ohne `invokes` ruft ein Objekt die Funktion gleichen Namens. Objektfelder
 (`button taste[6]`) rufen alle dieselbe Funktion; `invokersub` liefert den
 Index, `invoker` den Namen, und `invoker` darf als Objekt benutzt werden
@@ -77,9 +81,9 @@ Index, `invoker` den Namen, und `invoker` darf als Objekt benutzt werden
 | `put objekt, ausdruck {, anzahl};` | in Objekt oder Datei schreiben |
 | `append text, ausdruck {, anzahl};` | an Text anhängen, mit Anzahl nur so viele Zeichen/Bytes |
 | `show obj;` `hide obj;` | ein-/ausblenden (Rahmen mit Kindern) |
-| `move obj, x, y;` | verschieben |
+| `move obj, x, y;` | Objekt an diese Stelle in seinem Elternobjekt setzen (Elternobjekt groß genug machen, z. B. `pixel_size` am `frame`; übrige Objekte bleiben angeordnet, alter Platz bleibt frei; Menüpunkte haben keinen Fensterplatz) |
 | `timer obj, ticks;` | Objekt nach ticks/60 Sekunden auslösen |
-| `set g, pen, x, y;` `set g, pen_color, farbe;` `set g, fill_color, farbe;` `set g, pen_width, n;` | Grafikeinstellungen |
+| `set g, pen, x, y;` `set g, pen_color, farbe;` `set g, fill_color, farbe;` `set g, pen_width, n;` | Grafikeinstellungen; `pen_width` ist die Strichstärke in Pixeln (1 bis 255, kleinere Werte werden 1) und gilt für Linie, Rechteck- und Ellipsen-Umriss ab dem nächsten `draw` |
 | `draw g, line\|rectangle\|ellipse, b, h;` `fill g, rectangle\|ellipse, b, h;` | zeichnen ab Stiftposition (Linie: relativ, Stift wandert mit) |
 | `play "datei.wav";` `play error;` | Klang (Systemklänge: error, warning, notify, no_input, key_click, alarm) |
 | `open f, "name";` `open f, "com1:9600,N,8,1";` `close f;` | Datei/Schnittstelle |
@@ -92,8 +96,24 @@ light_blue light_green light_cyan light_red light_violet yellow white`
 
 ### Dateien
 
-* `get f, textvar;` liest bis Zeilenende (CR/LF), `get f, textvar, n;` genau
-  n Zeichen.
+* `get f, textvar;` liest eine Zeile **mit** ihrem Umbruch: Am Ende
+  steht ein `CR` (das Absatzzeichen der Textobjekte), egal ob die
+  Datei CR+LF, nur LF oder nur CR benutzt; die letzte Zeile ohne
+  Umbruch bekommt keines. So zeigt `append text, zeile;` in einer
+  Leseschleife jede Zeile einzeln. `bytesread` zählt die gelesenen
+  Datei-Bytes einschließlich CR/LF. `get f, textvar, n;` liest genau
+  n Zeichen ohne Umbruch-Logik, Bytefelder bekommen die Bytes
+  unverändert. **TXT-Dateien benutzen das Standard-DOS-Textformat
+  von damals: CP850 und CR+LF, beim Lesen wie beim Schreiben, wie
+  IZL 2 und PC/GEOS es taten.** Text wird zwischen DOS-Codepage 850
+  (Datei) und GEOS-Zeichensatz (Programm/Textobjekt) umgesetzt, bei
+  `get` wie bei `put`; `put` schreibt jeden Umbruch als CR+LF, kein
+  Windows-ANSI und kein reines CR oder LF als Schreibformat. Eine
+  zeilenweise gelesene und zurückgeschriebene DOS-TXT ist damit
+  bytegleich. Nur als Lese-Toleranz wird eine gültige UTF-8-Datei
+  erkannt und umgesetzt; geschrieben wird trotzdem DOS-Format.
+  Bytefelder und Zahlen bleiben roh. Ein Textobjekt hält unter
+  FreeGEOS höchstens 255 Zeichen.
 * Zahlenvariablen: 4 Bytes im GEOS-Format WWFixed (2 Byte Bruch, 2 Byte
   Ganzzahl); mit Anzahl 1–3 nur der Ganzzahlanteil.
 * Bytefelder als Ganzes: `get f, puffer;` `put f, puffer, 3;`
@@ -156,6 +176,11 @@ amerikanisch eingestelltem GEOS. `FORMAT` bleibt immer im Landesformat.
 
 * Unabhängig von den GEOS-Voreinstellungen; kein Kernel-Patch nötig.
 * Namen bis 32 Zeichen, Felder als Funktionsargumente.
-* `.IZT`-Dateien des Originals werden nicht gelesen (Abzug des alten
-  Speicherformats); Programme werden als `.IZL` gestartet.
+* `.IZT`-Token-Dateien des Originals werden am Inhalt erkannt, in
+  der Dateiauswahl angezeigt und seit 3.5 ausgeführt (Rückübersetzung
+  in Quelltext, Format in [IZT-FORMAT.md](IZT-FORMAT.md)).
+  *Datei > Als .IZT speichern* schreibt ein geladenes Programm als
+  Token-Datei, seit 3.6 auch mit Bytefeldern (lesend und
+  schreibend, wie in IZL 2). Grenzen des alten Formats: Namen bis
+  10 Zeichen, höchstens 122 Variablen.
 * `play` auf dem PC: Systemklänge und WAV, soweit GEOS es kann.

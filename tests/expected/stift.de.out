@@ -1,0 +1,16 @@
+[status] geladen: 4 Objekte
+[fill] g rectangle at 0,0 size 220,170 color white
+[draw] g line at 15,15 size 120,0 color violet width 1
+[draw] g line at 15,35 size 120,0 color violet width 4
+[draw] g line at 15,60 size 120,0 color violet width 12
+[draw] g rectangle at 15,85 size 70,45 color red width 4
+[draw] g ellipse at 115,85 size 80,45 color blue width 12
+[draw] g line at 15,155 size 60,0 color black width 1
+> click malen
+[fill] g rectangle at 0,0 size 220,170 color white
+[draw] g line at 15,15 size 120,0 color violet width 1
+[draw] g line at 15,35 size 120,0 color violet width 4
+[draw] g line at 15,60 size 120,0 color violet width 12
+[draw] g rectangle at 15,85 size 70,45 color red width 4
+[draw] g ellipse at 115,85 size 80,45 color blue width 12
+[draw] g line at 15,155 size 60,0 color black width 1

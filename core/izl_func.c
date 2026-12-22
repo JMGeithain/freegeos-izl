@@ -57,6 +57,11 @@ int izl_func_lookup(const char *name)
     return -1;
 }
 
+const char *izl_func_name(int fn)
+{
+    return (fn >= 0 && fn < F_COUNT_) ? funcs[fn].name : 0;
+}
+
 int izl_func_expands(int fn) { return fn >= 0 && fn < F_COUNT_ && funcs[fn].expand; }
 
 /* GEOS-Zeichensatz (obere Haelfte wie Mac Roman): Umlaute gross/klein */

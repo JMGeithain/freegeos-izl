@@ -72,10 +72,13 @@ borlandc Laufzeit des Borland-C-Compilers
      reicht IZL der Library als „Namen“ herein.
   5. **Token-Dateien (`.IZT`)** sind ein Abzug der internen Speicherblöcke
      (LMem-Heap mit Chunk-Tabelle; in `POKRSLOT.IZT` steht noch der
-     Entwicklungspfad `D:\zoomer\IZL2DEV`). Die Ausdrücke liegen darin als
-     Token der Parse-Library. Die Benutzerfassung `IZLSHARE.GEO` lädt nur
-     solche Dateien, damit Programme ohne Quelltext weitergegeben werden
-     können.
+     Entwicklungspfad `D:\zoomer\IZL2DEV`). Die Ausdrücke liegen darin
+     als Text, in dem Variablennamen durch ein Byte `0x80 + Symbolnummer`
+     ersetzt sind (am 22.12.2026 an echten Dateien bewiesen, siehe
+     [IZT-FORMAT.md](IZT-FORMAT.md); die frühere Vermutung
+     „Parse-Library-Token“ war falsch). Die Benutzerfassung
+     `IZLSHARE.GEO` lädt nur solche Dateien, damit Programme ohne
+     Quelltext weitergegeben werden können.
 * **INI-Einträge:** `[IZL] IZL_DIR` (Startordner der Dateiauswahl) und
   `[localization] listSeparator` – IZL liest also schon das
   Listentrennzeichen, ändert aber nichts am eigentlichen Problem.
@@ -157,10 +160,13 @@ Nachgeprüfte Einzelheiten der Parse-Library, die IZL übernommen hat:
    Oberfläche über eine Schnittstelle an. So wird er unter Linux getestet
    und dann mit Open Watcom (Weg wie bei GeoTabelle) in eine
    GeoWorks-1.x-Anwendung eingebaut.
-5. **`.IZT`-Dateien:** Das alte Format ist ein Speicherabzug samt
-   Parse-Library-Token; es nachzubauen lohnt nicht. Die neue Fassung startet
-   `.IZL`-Quelltexte direkt. Ein eigenes, dokumentiertes Token-Format kann
-   später folgen.
+5. **`.IZT`-Dateien:** Johannes hat am 22.12.2026 entschieden, das alte
+   Format doch nachzubauen, damit IZL 3 das alte IZL voll und ganz
+   ersetzen kann, und echte Vorlagen bereitgestellt (`POKRSLOT.IZT`
+   mit Quelle, `SOUND.IZT`). Seit 3.5 werden `.IZT` ausgeführt
+   (Rückübersetzung in Quelltext) und per *Datei > Als .IZT speichern*
+   geschrieben; Aufbau und Belege stehen in
+   [IZT-FORMAT.md](IZT-FORMAT.md).
 
 ## 8. Beispielprogramme als Prüfstein
 

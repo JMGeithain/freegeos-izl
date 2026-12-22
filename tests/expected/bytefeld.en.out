@@ -1,0 +1,22 @@
+[status] geladen: 5 Objekte
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ]
+    label titel "Bytefeld-Test"
+    text zeilen "" chars 40x6
+    button start "Start"
+Menü:
+> click start
+[anzeige] zeilen = ""
+[anzeige] zeilen = "GrÅ·e aus dem Bytefeld|
+Zweite Zeile|
+"
+[anzeige] zeilen = "GrÅ·e aus dem Bytefeld|
+Zweite Zeile|
+"
+> var summe
+summe = 221
+> var n
+n = 68
+> var kopie
+kopie = {13; 10; 65; 68; 67; 0; 0; 0}

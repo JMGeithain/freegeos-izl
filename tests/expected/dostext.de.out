@@ -1,0 +1,11 @@
+[status] geladen: 6 Objekte
+> click kopieren
+[anzeige] ausgabe = ""
+[anzeige] ausgabe = "Grüße aus DOS|"
+[anzeige] ausgabe = "Grüße aus DOS|Zweite Zeile äöü ÄÖÜ ß|"
+[anzeige] ausgabe = "Grüße aus DOS|Zweite Zeile äöü ÄÖÜ ß||"
+[anzeige] ausgabe = "Grüße aus DOS|Zweite Zeile äöü ÄÖÜ ß||Letzte Zeile ohne Umbruch"
+> var n
+n = 4
+> var zeile
+zeile = ""

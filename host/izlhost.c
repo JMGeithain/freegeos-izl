@@ -2,6 +2,10 @@
  * izlhost - IZL 3 auf der Kommandozeile (Linux/WSL), zum Testen des Kerns
  *
  *   izlhost [-de|-en] [-trace] [-now "JJJJ-MM-TT hh:mm:ss"] prog.izl [skript]
+ *   izlhost prog.izt [skript]        alte Token-Datei ausfuehren
+ *   izlhost -decompile prog.izt      Rueckuebersetzung zeigen
+ *   izlhost -izt-out datei.izt prog.izl [skript]
+ *                                    geladenes Programm als .IZT schreiben
  *
  * Skriptbefehle (eine Zeile je Befehl, # = Kommentar):
  *   click NAME | click NAME[i]   Objekt ausloesen (button, menu_item ...)
@@ -18,6 +22,7 @@
 #include <time.h>
 #include <errno.h>
 #include <unistd.h>
+#include <strings.h>
 #include "../core/izl.h"
 
 #define MAXO 800
@@ -110,9 +115,20 @@ static void h_draw(void *u, IzlInterp *ip, int obj, int shape, int filled, int x
     static const char *sh[] = { "line", "rectangle", "ellipse" };
     IzlObject *o = izl_obj(ip, obj);
     (void)u;
-    printf("[%s] %s %s at %d,%d size %d,%d color %s\n", filled ? "fill" : "draw",
-           izl_obj_name(ip, obj), sh[shape], x, y, w, h,
-           colors[(filled ? o->fillcolor : o->pencolor) & 15]);
+    /* Der Host zeichnet nichts, er schreibt jeden Befehl als Text.
+       Die Strichstaerke gehoert in diese Zeile, damit die Tests
+       pruefen koennen, ob pen_width beim draw-Befehl wirklich
+       angekommen ist (tests/stift.izl erwartet width 1, 4 und 12).
+       Bei gefuellten Formen spielt die Staerke keine Rolle und
+       fehlt darum bewusst in der fill-Zeile. */
+    if (filled)
+        printf("[fill] %s %s at %d,%d size %d,%d color %s\n",
+               izl_obj_name(ip, obj), sh[shape], x, y, w, h,
+               colors[o->fillcolor & 15]);
+    else
+        printf("[draw] %s %s at %d,%d size %d,%d color %s width %d\n",
+               izl_obj_name(ip, obj), sh[shape], x, y, w, h,
+               colors[o->pencolor & 15], o->penw);
 }
 
 static void h_timer(void *u, IzlInterp *ip, int obj, long ticks)
@@ -326,14 +342,16 @@ int main(int argc, char **argv)
 {
     IzlBackend be;
     const IzlLocale *loc = &izl_locale_en;
-    const char *prog = 0, *script = 0;
-    int i, trace = 0;
+    const char *prog = 0, *script = 0, *iztout = 0;
+    int i, trace = 0, decompile = 0;
     char *src;
 
     for (i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-de")) loc = &izl_locale_de;
         else if (!strcmp(argv[i], "-en")) loc = &izl_locale_en;
         else if (!strcmp(argv[i], "-trace")) trace = 1;
+        else if (!strcmp(argv[i], "-decompile")) decompile = 1;
+        else if (!strcmp(argv[i], "-izt-out") && i + 1 < argc) iztout = argv[++i];
         else if (!strcmp(argv[i], "-now") && i + 1 < argc) H.now = parse_now(argv[++i]);
         else if (!prog) prog = argv[i];
         else script = argv[i];
@@ -342,8 +360,44 @@ int main(int argc, char **argv)
         fprintf(stderr, "Aufruf: izlhost [-de|-en] [-trace] [-now \"JJJJ-MM-TT hh:mm:ss\"] prog.izl [skript]\n");
         return 2;
     }
+    /* Alte Token-Datei (.IZT)? Erkannt wird am Inhalt (Kopfform und
+       Listen muessen in die Datei passen, izl_izt_is), nicht nur an
+       der Endung. Sie wird in Quelltext zurueckuebersetzt und laeuft
+       dann wie ein .IZL-Programm. Eine kaputte .IZT gibt eine klare
+       Meldung statt eines Absturzes. */
+    {
+        FILE *f = fopen(prog, "rb");
+        long n = 0;
+        unsigned char *raw = 0;
+        const char *dot = strrchr(prog, '.');
+        int istoken = dot && !strcasecmp(dot, ".izt");
+        if (f) {
+            fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+            raw = (unsigned char *)malloc((size_t)n + 1);
+            if (raw) n = (long)fread(raw, 1, (size_t)n, f);
+            fclose(f);
+        }
+        if (raw && (istoken || izl_izt_is(raw, n))) {
+            char err[300];
+            src = izl_izt_decompile(raw, n, loc == &izl_locale_de,
+                                    err, sizeof err);
+            free(raw);
+            if (!src) {
+                fprintf(stderr, "%s: %s\n", prog, err);
+                return 1;
+            }
+            if (decompile) { fputs(src, stdout); izl_izt_free(src); return 0; }
+            goto loaded_src;
+        }
+        free(raw);
+        if (decompile) {
+            fprintf(stderr, "%s ist keine gueltige .IZT-Token-Datei.\n", prog);
+            return 1;
+        }
+    }
     src = read_file(prog);
     if (!src) { fprintf(stderr, "Kann %s nicht lesen\n", prog); return 2; }
+loaded_src:
 
     memset(&be, 0, sizeof be);
     be.message = h_message; be.create = h_create; be.update = h_update; be.visible = h_visible;
@@ -357,6 +411,22 @@ int main(int argc, char **argv)
     if (izl_load(IP, src, prog)) { printf("LADEN FEHLGESCHLAGEN\n"); izl_free(IP); free(src); return 1; }
     printf("[status] geladen: %d Objekte\n", izl_obj_count(IP));
     izl_start(IP);
+    if (iztout) {
+        unsigned char *out = 0;
+        long outlen = 0;
+        char err[300];
+        FILE *f;
+        if (!izl_izt_write(IP, &out, &outlen, err, sizeof err)) {
+            fprintf(stderr, "%s\n", err);
+            return 1;
+        }
+        f = fopen(iztout, "wb");
+        if (!f) { fprintf(stderr, "Kann %s nicht schreiben\n", iztout); return 2; }
+        fwrite(out, 1, (size_t)outlen, f);
+        fclose(f);
+        printf("[status] .IZT geschrieben: %s (%ld Byte)\n", iztout, outlen);
+        izl_izt_free(out);
+    }
 
     if (script) {
         FILE *f = fopen(script, "r");

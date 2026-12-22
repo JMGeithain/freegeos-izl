@@ -1,0 +1,66 @@
+# Eigenes Beispiel fuer die .IZT-Token-Datei (IZL 3.5):
+# Variablen, Felder, Objekte, if/while, call, get/put, timer, play.
+variables;
+  zahl = 7;
+  text = "Hallo";
+  namen[3] = "eins", "zwei", "drei";
+  werte[3] = 10, 20, 30;
+  summe = 0;
+  i = 0;
+end;
+
+frame haupt;
+  vertical;
+  box;
+  center_h;
+end;
+label anzeige, haupt;
+  display "bereit";
+end;
+value eingabe, haupt;
+  display 5;
+end;
+button knopf, haupt;
+  display "Rechnen";
+end;
+frame versteckt;
+  hidden;
+end;
+button spaeter, versteckt;
+end;
+menu_item info;
+  display "Info";
+end;
+
+function rechne;
+  i = 0;
+  summe = 0;
+  while i < 3;
+    summe = summe + werte[i];
+    i = i + 1;
+  end_while;
+end;
+
+function knopf;
+  get eingabe, zahl;
+  call rechne;
+  if zahl > 0;
+    put anzeige, text & " " & namen[1] & ": " & string(summe + zahl, 0);
+  else;
+    put anzeige, "keine Zahl";
+  end_if;
+  timer spaeter, 10;
+  play "notify";
+end;
+
+function spaeter;
+  put anzeige, "fertig " & string(summe, 0);
+end;
+
+function info;
+  put anzeige, "Info " & string(zahl, 0);
+end;
+
+function startup;
+  put anzeige, "Start " & namen[0];
+end;

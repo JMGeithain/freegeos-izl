@@ -1,0 +1,32 @@
+[status] geladen: 11 Objekte
+[anzeige] anzeige = "Start Matrix"
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ] wrap 40
+    label anzeige "Start Matrix" [ pos 1,1 ]
+    value eingabe "9" chars 8x1
+    text notiz "Notiz" chars 30x3
+    graphic bild pixels 120x60
+    button knopf "Los"
+    filesel auswahl ""
+  frame versteckt [ hidden ] (unsichtbar)
+    button spaeter "Spaeter"
+Menü:
+  menu_item info "Info"
+> click knopf
+[anzeige] anzeige = "b 54"
+[draw] bild line at 1,1 size 50,30 color green width 3
+[draw] bild rectangle at 51,31 size 40,20 color green width 3
+[fill] bild ellipse at 51,31 size 30,15 color red
+[move] anzeige 2,2
+[hide] spaeter
+[show] spaeter
+[timer] spaeter 5
+[play] system notify
+> tick 10
+[timer abgelaufen] spaeter
+[anzeige] anzeige = "fertig 54"
+> var erg
+erg = 54
+> click info
+[anzeige] anzeige = "Info Matrix"

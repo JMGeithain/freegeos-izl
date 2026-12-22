@@ -21,7 +21,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.2)
+## IZL für FreeGEOS (Version 3.6)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -70,13 +70,65 @@ autostart = C:\ENSEMBLE\DOCUMENT\IZL\MWST.IZL   ; Programm beim Start laden
    `3.5` und `left(s, 3)`; angezeigt wird in der deutschen Fassung `3,5` und
    `1.469,06`, eingegeben werden darf `1.234,50` oder `1234.5`.
 
-Menü *Datei*: Neues Programm… (Strg+N), Programm öffnen…, Neu starten (Strg+R), Programm beenden,
+Menü *Datei*: Neues Programm… (Strg+N), Programm öffnen…, Als .IZT speichern, Neu starten (Strg+R), Programm beenden,
 Anweisungen verfolgen (Trace), Meldungen…, Info über IZL. Die Menüpunkte
 eines IZL-Programms stehen im Menü *Programm*.
 
 Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
+
+**Neu in 3.6:** Wieder drei Punkte von Bernd (Mütze), vielen Dank!
+Erstens sind **Bytefelder in `.IZT`-Dateien** jetzt erlaubt, lesend
+und schreibend – in IZL 2 ging das, in 3.5 fehlte es, dadurch
+liefen einige Programme nicht. Zweitens benutzen TXT-Dateien das
+**Standard-DOS-Textformat von damals** (CP850, Zeilenenden CR+LF),
+beim Lesen wie beim Schreiben, wie IZL 2 und PC/GEOS es taten:
+`put` schreibt jeden Umbruch als CR+LF (bis 3.5 nur CR), und eine
+zeilenweise gelesene und zurückgeschriebene DOS-TXT ist bytegleich.
+Nur als Lese-Toleranz wird eine gültige UTF-8-Datei erkannt;
+geschrieben wird immer DOS-Format, kein Windows-ANSI und kein
+reines CR oder LF. Drittens ist der `.IZT`-Lader robuster
+(Listenposition wird geprüft statt angenommen, `invoker` als
+Objekt, fehlende Feldinhalte, leere Funktionen) und meldet mit
+Namen oder Typnummer, was an einer Datei nicht geht, statt
+pauschal abzubrechen. Zwei bis drei von Bernds abbrechenden
+`.IZT`-Dateien würden helfen, die restlichen Fälle an echten
+Dateien zu beweisen.
+
+**Neu in 3.5:** Alte `.IZT`-Token-Dateien von IZL 2.0 werden
+geöffnet und ausgeführt – die Dateiauswahl zeigt sie an, erkannt
+werden sie am Inhalt, eine kaputte Datei gibt eine klare Meldung
+statt abzustürzen. Nachgebaut ist das Format an zwei echten
+Dateien (`POKRSLOT.IZT` mit Quelle und `SOUND.IZT`); beide laufen,
+der Poker-Automat auch als Token-Datei mit Deal, Halten, Zeitgeber
+und Auswertung. Umgekehrt schreibt *Datei > Als .IZT speichern* ein
+geladenes Programm als Token-Datei neben die Programmdatei, wie es
+die Entwicklerfassung von IZL 2.0 konnte; der Rundlauf durch den
+eigenen Lader ist geprüft, ob das Original von 1995 die Datei
+annimmt, ist es nicht. Grenzen des alten Formats (Namen bis
+10 Zeichen, höchstens 122 Variablen) meldet IZL
+beim Speichern. Aufbau und Belege: [docs/IZT-FORMAT.md](docs/IZT-FORMAT.md).
+
+**Neu in 3.4:** Drei Punkte von Bernd (Mütze) aus dem Forum, vielen
+Dank! Erstens steht in der Fehlermeldung jetzt „Fehler beim Öffnen
+von …“ mit richtigem Ö statt ô. Zweitens liefert zeilenweises Lesen
+(`get f, zeile;` ohne Anzahl) die Zeile **mit** ihrem Umbruch, sodass
+ein Text File Reader die Zeilen einzeln zeigt statt aneinandergeklebt
+(CR+LF, nur LF und nur CR werden alle zu einem Absatz; Block-Lesen in
+ein Bytefeld bleibt unverändert; Umlaute aus DOS-Textdateien
+(CP850) werden dabei richtig umgesetzt). Drittens wirken `move obj, x, y;`
+und `position x, y;` jetzt wirklich: Das Objekt wird an diese Stelle
+in seinem Elternobjekt gesetzt (das Elternobjekt muss groß genug
+sein, z. B. `pixel_size` am `frame`; Menüpunkte haben keinen
+Fensterplatz). Alte `.IZT`-Token-Dateien laufen seit 3.5 (siehe oben).
+
+**Neu in 3.3:** Die Strichstärke `set g, pen_width, n;` wirkt jetzt
+wirklich: Linie, Rechteck- und Ellipsen-Umriss werden so dick
+gezeichnet, wie es beim `draw`-Befehl eingestellt war (1 bis 255
+Pixel), auch nach dem Neuzeichnen des Fensters. Bis 3.2 blieb alles
+1 Pixel dünn, weil die Oberfläche die Breite nicht übernahm – gefunden
+von Bernd (Mütze) an der IZL-Demo, vielen Dank!
 
 **Neu in 3.2:** UTF-8-Programmdateien (Windows-/Linux-Editor, auch mit
 BOM) werden beim Laden erkannt und mit richtigen Umlauten angezeigt;
@@ -91,10 +143,12 @@ beschrieben werden (z. B. `bytesread = 50;` vor einer Leseschleife);
 angegebene Anzahl Bytes an. `invoker`, `invokersub` und `curdir`
 bleiben nur lesbar.
 
-**Noch nicht unterstützt:** `move`/`position` (die GEOS-Oberfläche ordnet
-Objekte selbst an), serielle Schnittstellen (`open f, "com1:…"`),
-WAV-Dateien (Systemklänge gehen), alte `.IZT`-Dateien. Die Dateiauswahl
-(`filesel`) ist eingebaut, aber noch nicht im Emulator geprüft.
+**Noch nicht unterstützt:** serielle Schnittstellen
+(`open f, "com1:…"`), WAV-Dateien (Systemklänge gehen). Alte
+Die
+Dateiauswahl (`filesel`) ist eingebaut, aber noch nicht im Emulator
+geprüft. Ein Textobjekt zeigt höchstens 255 Zeichen; längere
+Textdateien werden beim Anhängen dort abgeschnitten.
 
 **Voraussetzung:** FreeGEOS ab Juli 2025 (mit der Bibliothek `watcomc.geo`).
 IZL rechnet Wurzel, Sinus, Logarithmus, Runden usw. direkt mit der
@@ -114,7 +168,7 @@ testen; alle 17 Beispielprogramme aus den Originalpaketen laden fehlerfrei.
 
 | Ordner | Inhalt |
 |---|---|
-| `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum) |
+| `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum), `izl_izt.c` (.IZT-Token-Dateien) |
 | `freegeos/` | FreeGEOS-Anwendung (`izlapp.goh`, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
 | `host/` | `izlhost` für die Kommandozeile |
 | `tests/` | Testprogramme, Skripte und erwartete Ausgaben |

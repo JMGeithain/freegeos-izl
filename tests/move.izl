@@ -1,0 +1,43 @@
+# MOVE.IZL - move und position pruefen
+# Regressionstest zu Bernds Wunsch vom 22.12.2026: move obj, x, y;
+# und position x, y; bei der Definition muessen ein Objekt sichtbar
+# an diese Stelle im Elternobjekt setzen. Der Rahmen ist mit
+# pixel_size fest gross, damit die Objekte Platz haben. Die
+# uebrigen Objekte bleiben in ihrer Anordnung; der alte Platz des
+# verschobenen Objekts bleibt frei.
+variables;
+stand = 0;
+end;
+
+frame haupt;
+vertical;
+box;
+pixel_size 340, 210;
+end;
+label wander, haupt;
+display "Wanderer";
+position 10, 10;
+end;
+button ziel, haupt;
+display "Zielknopf";
+end;
+button versetzen, haupt;
+display "Versetzen";
+end;
+button zurueck, haupt;
+display "Zurueck";
+end;
+
+# Wanderer und Zielknopf an feste Stellen setzen.
+function versetzen;
+move wander, 200, 30;
+move ziel, 220, 130;
+stand = 1;
+end;
+
+# Und wieder an die Ausgangsstellen.
+function zurueck;
+move wander, 10, 10;
+move ziel, 10, 150;
+stand = 0;
+end;

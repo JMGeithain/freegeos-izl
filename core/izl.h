@@ -160,6 +160,16 @@ void         izl_obj_text(IzlInterp *ip, int obj, char *buf, int max);
 int          izl_has_error(IzlInterp *ip);
 const char  *izl_last_error(IzlInterp *ip);
 
+/* Alte Token-Dateien (.IZT): Erkennung am Inhalt, Rueckuebersetzung
+ * in Quelltext (danach izl_load) und Schreiben aus einem geladenen
+ * Programm. Ergebnispuffer mit izl_izt_free freigeben. */
+int   izl_izt_is(const unsigned char *d, long len);
+char *izl_izt_decompile(const unsigned char *d, long len, int german,
+                        char *err, int errmax);
+int   izl_izt_write(IzlInterp *ip, unsigned char **out, long *outlen,
+                    char *err, int errmax);
+void  izl_izt_free(void *p);
+
 /* Hilfen, auch fuer Tests */
 int  izl_eval_string(IzlInterp *ip, const char *expr, IzlValue *out);
 void izl_value_free(IzlValue *v);

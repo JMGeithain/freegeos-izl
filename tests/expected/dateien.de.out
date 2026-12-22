@@ -2,9 +2,9 @@
 > click schreiben
 > click lesen
 > var z1
-z1 = "erste Zeile"
+z1 = "erste Zeile|"
 > var z2
-z2 = "zweite"
+z2 = "zweite|"
 > var w
 w = 3,25
 > var zeile

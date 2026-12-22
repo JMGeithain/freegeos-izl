@@ -198,6 +198,7 @@ double  izl_pow10(int n);
 
 /* izl_func.c */
 int     izl_func_lookup(const char *name);
+const char *izl_func_name(int fn);
 int     izl_func_expands(int fn);
 int     izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out);
 

@@ -9,7 +9,7 @@
       Zerleger, Ausdrücke mit dem Vorrang der Parse-Library, alle
       dokumentierten Funktionen, Objekte, Dateien, Grafik, Zeitgeber
 - [x] Deutsche und englische Zahlen (Anzeige, Eingabe, `FORMAT`, `EVAL`)
-- [x] Kommandozeilen-Host und Tests (`make test`, 16 Läufe deutsch/englisch)
+- [x] Kommandozeilen-Host und Tests (`make test`, inzwischen 22 Läufe deutsch/englisch)
 - [x] Alle 17 Beispielprogramme aus den Paketen laden fehlerfrei
 
 ## Erledigt (Stufe 2a): FreeGEOS-Anwendung 3.0
@@ -34,6 +34,58 @@
       DOS-Textdateien aus dem GEOS-Editor unverändert weiter
 - [x] Mitgelieferte `.izl`-Dateien als DOS-Textdateien (CP850, CR+LF,
       8.3-Dateinamen: `ausdruck.izl`, `zahlen_n.izl`)
+
+## Erledigt (Version 3.3)
+
+- [x] Strichstärke `pen_width` wirkt in der Oberfläche: Breite je
+      Zeichenbefehl gespeichert und beim Neuzeichnen gesetzt (Linie,
+      Rechteck-/Ellipse-Umriss, 1..255 Pixel); Fund von Bernd (Mütze)
+      an der IZL-Demo, Regressionstest `tests/stift.izl`,
+      Host-Tests jetzt 18 Läufe deutsch/englisch
+
+## Erledigt (Version 3.4)
+
+- [x] „Fehler beim Öffnen von …“ mit richtigem Ö (war ô, falscher
+      Escape-Code); alle deutschen Meldungen geprüft
+- [x] Zeilenweises Lesen liefert den Umbruch mit (ein CR), Text
+      File Reader zeigt Zeilen einzeln; Anzeige vereinheitlicht
+      CR+LF/LF/CR zu einem Absatz; Regressionstest `tests/lesen.izl`
+- [x] `move`/`position` wirken über `ATTR_GEN_POSITION`;
+      Regressionstest `tests/move.izl`, Host-Tests jetzt 22 Läufe
+- [x] Alle drei Punkte Funde/Wünsche von Bernd (Mütze) im Forum
+
+## Erledigt (Version 3.5)
+
+- [x] `.IZT`-Token-Dateien des Originals laden und ausführen
+      (Johannes, 22.12.2026: IZL 3 soll das alte IZL voll ersetzen).
+      Format an `POKRSLOT.IZT` + Quelle und `SOUND.IZT` nachgebaut
+      ([IZT-FORMAT.md](IZT-FORMAT.md)), Rückübersetzung in Quelltext
+      über den normalen Kern; beide Vorlagen laufen im Host, Poker
+      mit Deal/Halten/Zeitgeber/Auswertung
+- [x] Schreibseite: *Datei > Als .IZT speichern* und Host
+      `-izt-out`; Rundlauf mit eigenem Beispiel (`tests/token.izl`)
+      in `make test`, jetzt 26 Läufe. Ob das Original von 1995 die
+      geschriebene Datei annimmt, ist ungeprüft
+
+## Erledigt (Version 3.6)
+
+- [x] Bytefelder in `.IZT` lesen und schreiben (Bernds Fund:
+      in IZL-2-IZT erlaubt, in 3.5 nicht; Typ 5 als Annahme in
+      [IZT-FORMAT.md](IZT-FORMAT.md), Lader tolerant für Roh- und
+      Float-Kodierung; Rundlauf `tests/bytefeld.izl` inkl.
+      Demo-Schleife `get rawbuf, 50` / `append lines, rawbuf,
+      bytesread`)
+- [x] TXT-Dateien im Standard-DOS-Textformat von damals (CP850,
+      CR+LF) lesen und schreiben; `put` schreibt CR+LF statt nur
+      CR, zeilenweiser Rundlauf bytegleich (`tests/dostext.izl`);
+      UTF-8 nur als Lese-Toleranz, kein Windows-ANSI als
+      Schreibformat
+- [x] `.IZT`-Lader robuster (Listenposition geprüft, `invoker` als
+      Objekt, fehlende Feldinhalte, leere Funktionen, Meldungen
+      mit Namen/Typnummer, zu große Datei klare Meldung statt
+      Abschneiden); Rundlauf-Matrix `tests/matrix.izl`, Host-Tests
+      jetzt 40 Läufe. Bernds abbrechende `.IZT`-Dateien als
+      Vorlage noch erbeten
 
 ## Offen für FreeGEOS
 
@@ -65,6 +117,4 @@
 
 ## Stufe 3: Ausbau
 
-- [ ] eigenes, dokumentiertes Token-Format (`.IZT` neu) für die
-      Weitergabe ohne Quelltext
 - [ ] deutsche Hilfe und Beispiele, Handbuch neu gesetzt

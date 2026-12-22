@@ -1,0 +1,13 @@
+[status] geladen: 5 Objekte
+> click lesen
+[anzeige] ausgabe = ""
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|"
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|Zweite Zeile (nur LF)|"
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|Zweite Zeile (nur LF)||"
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|Zweite Zeile (nur LF)||Vierte Zeile (nur CR)|"
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|Zweite Zeile (nur LF)||Vierte Zeile (nur CR)|Grüße mit Umlauten|"
+[anzeige] ausgabe = "Erste Zeile (CR+LF)|Zweite Zeile (nur LF)||Vierte Zeile (nur CR)|Grüße mit Umlauten|Letzte Zeile ohne Umbruch"
+> var n
+n = 6
+> var zeile
+zeile = ""

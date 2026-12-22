@@ -31,7 +31,7 @@
 #include "izl.h"
 #include "izl_int.h"
 
-#define IZL_VERSION "3.2"
+#define IZL_VERSION "3.6"
 #define MAX_OPS     400     /* Zeichenbefehle je graphic-Objekt */
 
 /***********************************************************************
@@ -50,6 +50,7 @@
     @message void MSG_IZL_LOAD_PENDING();
     @message void MSG_IZL_TESTOPEN();
     @message void MSG_IZL_NEW_CREATE();
+    @message void MSG_IZL_SAVE_IZT();
 @endc
 @classdecl IzlProcessClass, neverSaved;
 
@@ -104,7 +105,7 @@
 }
 
 @object GenInteractionClass IzlFileMenu = {
-    GI_comp = @IzlNewTrigger, @IzlOpenTrigger, @IzlRestartTrigger, @IzlStopTrigger,
+    GI_comp = @IzlNewTrigger, @IzlOpenTrigger, @IzlSaveIztTrigger, @IzlRestartTrigger, @IzlStopTrigger,
               @IzlToolsGroup, @IzlInfoTrigger;
     GII_visibility = GIV_POPUP;
     ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
@@ -136,6 +137,19 @@
     GTI_destination = @IzlOpenDialog;
     GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
     HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Datei > Als .IZT speichern: schreibt das geladene Programm als
+   alte Token-Datei neben die Programmdatei (gleicher Name, .IZT),
+   wie es IZL 2.0 konnte. Kein "..." im Text (siehe oben). */
+@object GenTriggerClass IzlSaveIztTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'S', "Save as .IZT";
+@else
+    GI_visMoniker = 'p', "Als .IZT speichern";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_SAVE_IZT;
 }
 
 @object GenTriggerClass IzlRestartTrigger = {
@@ -235,7 +249,7 @@
     GFSI_destination = process;
     GFSI_notificationMsg = MSG_IZL_OPEN_NOTIFY;
     ATTR_GEN_PATH_DATA = {SP_DOCUMENT, "."};
-    ATTR_GEN_FILE_SELECTOR_NAME_MASK = {"*.IZL"};
+    ATTR_GEN_FILE_SELECTOR_NAME_MASK = {"*.IZ?"};
     HINT_FILE_SELECTOR_NUMBER_OF_FILES_TO_SHOW = 10;
 }
 
@@ -368,11 +382,11 @@
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.2 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.2 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
 @endif
 @object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
@@ -464,7 +478,12 @@
  ***********************************************************************/
 
 typedef struct {
-    byte  shape, filled, color, pad;
+    /* penw: Strichstaerke in Pixeln (1..255), wie sie beim draw-Befehl
+       eingestellt war. Sie muss je Befehl gespeichert werden, weil das
+       Neuzeichnen (MSG_META_EXPOSED) sonst nur die zuletzt gesetzte
+       Staerke kennt und alte Linien falsch duenn oder dick wuerden.
+       Bei gefuellten Formen ist penw ohne Bedeutung. */
+    byte  shape, filled, color, penw;
     sword x, y, w, h;
 } DrawOp;
 
@@ -493,6 +512,10 @@ static char        g_file[FILE_LONGNAME_BUFFER_SIZE];
 #define T_NOFUNC  "WAV files cannot be played here: "
 #define T_SERIAL  "Serial ports are not supported yet."
 #define T_READERR "Cannot read the program file."
+#define T_TOOBIG  "This program file is too large for IZL (over 60000 bytes)."
+#define T_IZTSAVED  "Saved as token file: "
+#define T_NOPROG    "No IZL program is loaded yet."
+#define T_IZTSAVEERR "The .IZT file could not be written."
 #define T_NEWNAME   "Please enter a name with letters or digits."
 #define T_NEWEXISTS "A program with this name already exists. Please choose another name or open it with File > Open Program."
 #define T_NEWERR    "The new program file could not be created."
@@ -519,6 +542,10 @@ static char        g_file[FILE_LONGNAME_BUFFER_SIZE];
 #define T_NOFUNC  "WAV-Dateien k\232nnen hier nicht abgespielt werden: "
 #define T_SERIAL  "Serielle Schnittstellen werden noch nicht unterst\237tzt."
 #define T_READERR "Die Programmdatei kann nicht gelesen werden."
+#define T_TOOBIG  "Diese Programmdatei ist zu gro\247 f\237r IZL (\237ber 60000 Byte)."
+#define T_IZTSAVED  "Als Token-Datei gespeichert: "
+#define T_NOPROG    "Es ist noch kein IZL-Programm geladen."
+#define T_IZTSAVEERR "Die .IZT-Datei konnte nicht geschrieben werden."
 #define T_NEWNAME   "Bitte einen Namen aus Buchstaben oder Ziffern eingeben."
 #define T_NEWEXISTS "Ein Programm mit diesem Namen gibt es schon. Bitte einen anderen Namen w\212hlen oder es mit Datei > Programm \232ffnen laden."
 #define T_NEWERR    "Die neue Programmdatei konnte nicht angelegt werden."
@@ -580,6 +607,14 @@ static void ShowError(const char *text)
                         (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
 }
 
+static void ShowInfo(const char *text)
+{
+    UserStandardDialog((char *)0, (char *)0, (char *)0, (char *)0,
+                       (char *)text,
+                       ((CDT_NOTIFICATION << CDBF_DIALOG_TYPE_OFFSET) |
+                        (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
+}
+
 static void AddHint(optr o, word hint, void *data, word size)
 {
     @call o::MSG_META_ADD_VAR_DATA(hint, size, data);
@@ -631,6 +666,26 @@ static void BeMessage(void *u, int level, const char *text)
     if (level == 2 && !g_trace) return;
     LogAppend(text);
     if (level == 1) ShowError(text);
+}
+
+/* Zeilenumbrueche fuer Textobjekte vereinheitlichen: GEOS kennt im
+   Textobjekt nur \r als Absatzzeichen. Kommt Text aus einer Datei
+   (Block-Lesen in ein Bytefeld, dann append), stehen darin je nach
+   Datei CR+LF, nur LF oder nur CR. Ohne Umwandlung zeigte das
+   Textobjekt die LF als Kaestchen oder gar nicht. Darum wird hier
+   jede Umbruchform zu genau einem \r; der gespeicherte Inhalt des
+   Objekts bleibt unveraendert, nur die Anzeige wird angepasst. */
+static void NormalizeBreaks(char *text)
+{
+    char *r = text, *w = text;
+    while (*r) {
+        if (*r == '\r' || *r == '\n') {
+            *w++ = '\r';
+            if (*r == '\r' && r[1] == '\n') r++;
+            r++;
+        } else *w++ = *r++;
+    }
+    *w = 0;
 }
 
 static void BeCreate(void *u, IzlInterp *ip, int obj)
@@ -716,6 +771,7 @@ static void BeCreate(void *u, IzlInterp *ip, int obj)
         break;
     case IZL_O_TEXT:
         if (o->ch > 1) @call n::MSG_GEN_TEXT_SET_ATTRS(0, GTA_SINGLE_LINE_TEXT);
+        NormalizeBreaks(text);
         @call n::MSG_VIS_TEXT_REPLACE_ALL_PTR(text, 0);
         break;
     case IZL_O_VALUE:
@@ -726,6 +782,18 @@ static void BeCreate(void *u, IzlInterp *ip, int obj)
         @call n::MSG_GEN_FILE_SELECTOR_SET_ACTION(n, MSG_IZLFS_NOTIFY);
         if (text[0]) FileSelApply(n, text);
         break;
+    }
+    /* position x, y; bei der Definition: ATTR_GEN_POSITION_X/Y setzt
+       das Objekt an diese Stelle im Elternobjekt und ueberstimmt
+       damit die Anordnung des Layout-Managers (SDK-Beispiel
+       CustGeom). Menuepunkte haben keinen Platz im Fenster und
+       bekommen darum keine Position. Das Elternobjekt muss gross
+       genug sein (z. B. pixel_size am frame), sonst ragt das
+       Objekt heraus. */
+    if ((o->flags & IZL_F_POS) && o->type != IZL_O_MENUITEM) {
+        sword px = (sword)o->x, py = (sword)o->y;
+        AddHint(n, ATTR_GEN_POSITION_X, &px, sizeof px);
+        AddHint(n, ATTR_GEN_POSITION_Y, &py, sizeof py);
     }
     if (o->visible) @call n::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 }
@@ -744,6 +812,7 @@ static void BeUpdate(void *u, IzlInterp *ip, int obj)
         SetMoniker(n, text[0] ? text : " ");
         break;
     case IZL_O_TEXT:
+        NormalizeBreaks(text);
         @call n::MSG_VIS_TEXT_REPLACE_ALL_PTR(text, 0);
         break;
     case IZL_O_VALUE:
@@ -766,9 +835,55 @@ static void BeVisible(void *u, IzlInterp *ip, int obj, int on)
 
 static void BeMove(void *u, IzlInterp *ip, int obj)
 {
-    /* Generische Oberflaeche: Objekte werden angeordnet, nicht frei
-       verschoben. move wird deshalb ignoriert. */
-    (void)u; (void)ip; (void)obj;
+    /* move obj, x, y; - das Objekt an eine feste Stelle in seinem
+       Elternobjekt setzen. Der Layout-Manager der generischen
+       Oberflaeche wuerde es bei jeder Geometrie-Aenderung wieder
+       in seine Reihe zurueckholen; ATTR_GEN_POSITION_X/Y ueberstimmt
+       genau diese Anordnung (so macht es das SDK-Beispiel
+       CustGeom). Die neue Position wird als Vardata am Objekt
+       ersetzt (MSG_META_ADD_VAR_DATA ersetzt einen vorhandenen
+       Eintrag gleichen Typs) und die Geometrie sofort neu
+       berechnet, damit der Knopf/die Beschriftung sichtbar
+       springt und auch nach Vergroessern, Verkleinern und
+       hide/show dort bleibt. Die uebrigen Objekte behaelt der
+       Layout-Manager in ihrer Anordnung; der Platz des
+       verschobenen Objekts in der Reihe bleibt frei.
+       Grenze: Das Elternobjekt muss gross genug sein (pixel_size
+       am frame angeben), sonst ragt das Objekt ueber den Rand
+       hinaus. Menuepunkte haben keinen Fensterplatz. */
+    IzlObject *o = izl_obj(ip, obj);
+    optr n = g_obj[obj].ui;
+    optr parent;
+    sword px = (sword)o->x, py = (sword)o->y;
+    (void)u;
+    if (!n || o->type == IZL_O_MENUITEM) return;
+    /* X und Y einzeln setzen: So steht es im SDK-Beispiel CustGeom,
+       und die Knopf-Klasse der Oberflaeche kennt ATTR_GEN_POSITION_Y
+       fuer ihre eigene Anordnung. */
+    AddHint(n, ATTR_GEN_POSITION_X, &px, sizeof px);
+    AddHint(n, ATTR_GEN_POSITION_Y, &py, sizeof py);
+    /* Die Hinweise werden von der Oberflaeche beim Aufbau des
+       Objekts ausgewertet (VisSpecBuild/NotifyGeometryValid).
+       Ein blosses "Geometrie ungueltig" liess einen Knopf im
+       Basebox-Test stehen, waehrend eine Beschriftung sprang.
+       Darum wird das Objekt kurz unbrauchbar und wieder brauchbar
+       gemacht: Das baut es neu auf und wendet die neue Position
+       an, wie bei position bei der Definition. Sichtbar ist das
+       nur als kurzes Neuzeichnen an der neuen Stelle. */
+    if (o->visible) {
+        @call n::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call n::MSG_GEN_SET_USABLE(VUM_NOW);
+    }
+    /* Das Elternobjekt neu anordnen und neu zeichnen lassen, damit
+       kein Geisterbild an der alten Stelle stehen bleibt. */
+    parent = (o->parent >= 0 && g_obj[o->parent].ui) ?
+             g_obj[o->parent].ui : g_root;
+    @call parent::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID |
+                                       VOF_WINDOW_INVALID |
+                                       VOF_IMAGE_INVALID, VUM_NOW);
+    @call n::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID |
+                                  VOF_WINDOW_INVALID |
+                                  VOF_IMAGE_INVALID, VUM_NOW);
 }
 
 static int BeRead(void *u, IzlInterp *ip, int obj, char *buf, int max)
@@ -838,6 +953,15 @@ static void BeDraw(void *u, IzlInterp *ip, int obj, int shape, int filled,
     op->shape = (byte)shape;
     op->filled = (byte)filled;
     op->color = (byte)((filled ? o->fillcolor : o->pencolor) & 15);
+    /* Die gerade eingestellte Strichstaerke gehoert zu diesem einen
+       Zeichenbefehl und wird mit ihm festgehalten. Das ist wichtig,
+       weil das Bild spaeter aus der Befehlsliste neu aufgebaut wird
+       (Fenster verdeckt, vergroessert oder maximiert): Stellte das
+       Programm pen_width danach um, wuerden ohne diese Kopie alle
+       alten Linien nachtraeglich die neue Staerke bekommen. Der Kern
+       begrenzt schon auf 1..255; hier wird der Wert nur noch sicher
+       in das Byte des DrawOp gebracht. */
+    op->penw = (byte)(o->penw < 1 ? 1 : (o->penw > 255 ? 255 : o->penw));
     op->x = (sword)x; op->y = (sword)y; op->w = (sword)w; op->h = (sword)h;
     g->dirty = 1;
 }
@@ -1160,6 +1284,25 @@ static Boolean ConvertUtf8ToGeos(char *src, word size)
     return TRUE;
 }
 
+/* Alte Token-Datei (.IZT) von IZL 2.0: ein Abzug der internen
+   Speicherbloecke (LMem-Heap mit Chunk-Tabelle, Ausdruecke als
+   Text mit Namens-Bytes, Listen fuer Funktionen, Symbole, Objekte
+   und Objektangaben; Format in docs/IZT-FORMAT.md). Erkannt wird
+   am Inhalt (izl_izt_is prueft Kopfform und Listen), die Endung
+   .IZT zaehlt mit, damit eine kaputte Token-Datei eine klare
+   Meldung gibt statt als Quelltext missverstanden zu werden.
+   Die Datei wird in Quelltext zurueckuebersetzt
+   (izl_izt_decompile) und laeuft dann ueber den normalen Kern. */
+static Boolean HasIztExtension(const char *file)
+{
+    const char *dot = 0;
+    int i;
+    for (i = 0; file[i]; i++) if (file[i] == '.') dot = file + i;
+    return dot && (dot[1] == 'I' || dot[1] == 'i') &&
+           (dot[2] == 'Z' || dot[2] == 'z') &&
+           (dot[3] == 'T' || dot[3] == 't') && !dot[4];
+}
+
 static void LoadProgram(DiskHandle disk, const char *path, const char *file)
 {
     static IzlBackend be;
@@ -1186,12 +1329,41 @@ static void LoadProgram(DiskHandle disk, const char *path, const char *file)
     Dbg(fh ? "opened" : "open failed");
     if (!fh) { ShowError(T_READERR); ShowWelcome(TRUE); return; }
     size = FileSize(fh);
-    if (size > 60000L) size = 60000L;
+    if (size > 60000L) {
+        /* Nicht still abschneiden: Eine zu grosse Programm- oder
+           Token-Datei wuerde sonst mit einem unverstaendlichen
+           Fehler abbrechen (Bernds abbrechende .IZT). */
+        FileClose(fh, FALSE);
+        ShowError(T_TOOBIG);
+        ShowWelcome(TRUE);
+        return;
+    }
     src = (char *)malloc((word)size + 1);
     if (!src) { FileClose(fh, FALSE); ShowError(T_READERR); return; }
     FileRead(fh, src, (word)size, FALSE);
     src[size] = 0;
     FileClose(fh, FALSE);
+    /* Alte Token-Datei (.IZT)? Dann in Quelltext zurueckuebersetzen;
+       der steht schon im GEOS-Zeichensatz und braucht keine
+       Zeichensatz-Umsetzung mehr. Kaputt gibt eine klare Meldung. */
+    if (HasIztExtension(file) || izl_izt_is((unsigned char *)src, (long)size)) {
+        char err[300];
+        char *decomp = izl_izt_decompile((unsigned char *)src, (long)size,
+#ifdef IZL_EN
+                                         FALSE,
+#else
+                                         TRUE,
+#endif
+                                         err, sizeof err);
+        free(src);
+        if (!decomp) {
+            ShowError(err[0] ? err : T_READERR);
+            ShowWelcome(TRUE);
+            return;
+        }
+        src = decomp;
+        size = (dword)strlen(src);
+    } else
     /* Zeichensatz der Programmdatei: Gueltiges UTF-8 (vom Windows-
        oder Linux-Rechner, BOM erlaubt) wird direkt in den GEOS-
        Zeichensatz umgesetzt. Alles andere ist eine DOS-Textdatei,
@@ -1335,6 +1507,10 @@ static void RunScript(void)
         }
         if (!strcmp(line, "close")) {
             @send, forceQueue IzlAboutDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+            continue;
+        }
+        if (!strcmp(line, "saveizt")) {
+            @send, forceQueue process::MSG_IZL_SAVE_IZT();
             continue;
         }
         if (!strcmp(line, "newdlg")) {         /* nur den Dialog zeigen */
@@ -1532,6 +1708,42 @@ static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
     if (!OpenInEditor(SP_DOCUMENT, NEW_DIR, file)) ShowError(T_NOEDITOR);
 }
 
+/* Datei > Als .IZT speichern: Das geladene Programm wird als alte
+   Token-Datei neben die Programmdatei geschrieben (gleicher Name,
+   Endung .IZT), wie es die Entwicklerfassung von IZL 2.0 konnte.
+   Gespeichert wird der aktuelle Zustand (Variablenwerte und
+   Anzeigen wie beim Erzeugen im Original). */
+@method IzlProcessClass, MSG_IZL_SAVE_IZT
+{
+    char name[FILE_LONGNAME_BUFFER_SIZE], msg[FILE_LONGNAME_BUFFER_SIZE + 64];
+    char err[300];
+    unsigned char *out = 0;
+    long outlen = 0;
+    int i;
+    FileHandle fh;
+
+    if (!g_ip || !g_file[0]) { ShowError(T_NOPROG); return; }
+    if (!izl_izt_write(g_ip, &out, &outlen, err, sizeof err)) {
+        ShowError(err[0] ? err : T_IZTSAVEERR);
+        return;
+    }
+    /* Name: Programmname ohne Endung plus .IZT */
+    izl_strlcpy(name, g_file, sizeof name);
+    for (i = 0; name[i]; i++) if (name[i] == '.') { name[i] = 0; break; }
+    strcat(name, ".IZT");
+    FileSetCurrentPath(g_disk, g_path);
+    fh = FileCreate(name, FILE_CREATE_TRUNCATE | FCF_NATIVE |
+                    FILE_ACCESS_RW | FILE_DENY_RW, 0);
+    if (!fh) { izl_izt_free(out); ShowError(T_IZTSAVEERR); return; }
+    FileWrite(fh, out, (word)outlen, FALSE);
+    FileClose(fh, FALSE);
+    izl_izt_free(out);
+    izl_strlcpy(msg, T_IZTSAVED, sizeof msg);
+    strcat(msg, name);
+    LogAppend(msg);
+    ShowInfo(msg);
+}
+
 @method IzlProcessClass, MSG_IZL_RESTART
 {
     if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
@@ -1581,7 +1793,23 @@ static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
                 if (y2 < y1) { sword t = y1; y1 = y2; y2 = t; }
             }
             if (op->filled) GrSetAreaColor(gs, CF_INDEX, op->color, 0, 0);
-            else GrSetLineColor(gs, CF_INDEX, op->color, 0, 0);
+            else {
+                GrSetLineColor(gs, CF_INDEX, op->color, 0, 0);
+                /* Strichstaerke dieses Befehls in den Grafikzustand
+                   uebernehmen, bevor gezeichnet wird. GEOS merkt sich
+                   die Linienbreite im GState; ohne diese Zeile bleibt
+                   sie auf dem Anfangswert 1 und jede Linie, jedes
+                   Rechteck und jede Ellipse wird haarfein, egal was
+                   pen_width im Programm sagte - genau der Fehler, den
+                   Bernd (Muetze) am 18.12.2026 an der IZL-Demo fand,
+                   deren Logo dick violett stehen muss. MakeWWFixed
+                   macht aus der ganzen Pixelzahl die Festkommazahl,
+                   die GrSetLineWidth im FreeGEOS-SDK erwartet. Die
+                   Breite wird je Befehl neu gesetzt, weil in einer
+                   Flaeche duenne und dicke Striche gemischt sein
+                   koennen. Gefuellte Formen brauchen sie nicht. */
+                GrSetLineWidth(gs, MakeWWFixed(op->penw ? op->penw : 1));
+            }
             switch (op->shape) {
             case 0: GrDrawLine(gs, x1, y1, x2, y2); break;
             case 1: if (op->filled) GrFillRect(gs, x1, y1, x2, y2);

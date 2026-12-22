@@ -1,0 +1,31 @@
+[status] geladen: 7 Objekte
+[anzeige] anzeige = "Start eins"
+> tree
+Fenster:
+  frame haupt [ vertical box center_h ]
+    label anzeige "Start eins"
+    value eingabe "5"
+    button knopf "Rechnen"
+  frame versteckt [ hidden ] (unsichtbar)
+    button spaeter ""
+Menü:
+  menu_item info "Info"
+> click knopf
+[anzeige] anzeige = "Hallo zwei: 65"
+[timer] spaeter 10
+[play] system notify
+> tick 20
+[timer abgelaufen] spaeter
+[anzeige] anzeige = "fertig 60"
+> type eingabe 0
+> click knopf
+[anzeige] anzeige = "keine Zahl"
+[timer] spaeter 10
+[play] system notify
+> tick 20
+[timer abgelaufen] spaeter
+[anzeige] anzeige = "fertig 60"
+> click info
+[anzeige] anzeige = "Info 0"
+> var summe
+summe = 60

@@ -1,0 +1,11 @@
+[status] geladen: 5 Objekte
+> click versetzen
+[move] wander 200,30
+[move] ziel 220,130
+> var stand
+stand = 1
+> click zurueck
+[move] wander 10,10
+[move] ziel 10,150
+> var stand
+stand = 0
