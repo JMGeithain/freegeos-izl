@@ -15,13 +15,40 @@
  *
  * Copyright 2026 Johannes Moeller, Apache License 2.0
  */
+/*
+ * So haengt diese Datei zusammen:
+ * Beim Laden wird jeder Ausdruck einmal in einen Knotenbaum uebersetzt
+ * (izl_parse_expr -> parse_binary/parse_unary/parse_primary). Die
+ * Knoten liegen in einem festen Vorrat (ip->nodes, hoechstens
+ * IZL_MAX_NODES); ein Knoten verweist ueber Nummern (a, b, next) auf
+ * seine Kinder, nicht ueber Zeiger. Darum bleibt der Baum gueltig,
+ * auch wenn der Interpreter zwischendurch Speicher bewegt, und er
+ * laesst sich ohne Freigabe-Logik einfach verwerfen.
+ * Beim Ausfuehren wertet izl_eval denselben Baum immer wieder aus;
+ * geaendert wird er dabei nicht. Fehler in einem Teilausdruck werden
+ * als Fehlerwert (IZL_T_ERR) nach oben gereicht statt als Abbruch,
+ * damit z. B. ISERR(...) sie abfangen kann.
+ * Der Lesezeiger ip->p laeuft dabei ueber den Quelltext, ip->line
+ * zaehlt die Zeilen fuer Fehlermeldungen mit.
+ */
 #include <string.h>
 #include <math.h>
 #include "izl_int.h"
 
+/* Eigene Zeichenpruefung statt <ctype.h>: Die haengt von der
+ * eingestellten Sprache ab und kennt den GEOS-Zeichensatz nicht.
+ * Namen duerfen nur aus ASCII-Buchstaben und "_" bestehen, darum
+ * genuegt dieser enge Bereich und ist ueberall gleich. */
 static int isalpha_(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 static int isdigit_(int c) { return c >= '0' && c <= '9'; }
 
+/* Alles ueberspringen, was zwischen zwei Zeichen des Programms
+ * stehen darf: Leerzeichen, Tabulatoren, Zeilenenden und
+ * "#"-Kommentare bis zum Zeilenende. Nur das "\n" zaehlt die
+ * Zeilennummer hoch; "\r" allein (DOS-Text) wird still ueberlesen,
+ * damit CR+LF nicht doppelt zaehlt. 12 (Seitenvorschub) und 26
+ * (DOS-Dateiende) gelten ebenfalls als Leerraum, damit alte
+ * Dateien mit solchen Resten noch laden. */
 void izl_skip_ws(IzlInterp *ip)
 {
     for (;;) {
@@ -33,6 +60,12 @@ void izl_skip_ws(IzlInterp *ip)
     }
 }
 
+/* Einen Namen lesen: Buchstabe oder "_" am Anfang, danach auch
+ * Ziffern. Ein "$" darf im Namen stehen (alte Programme nennen
+ * Textvariablen gern z. B. "name$"). Ist der Name laenger als
+ * IZL_MAX_NAME, wird er abgeschnitten, aber trotzdem ganz
+ * ueberlesen, damit der Lesezeiger hinter dem Namen steht.
+ * Rueckgabe 0 heisst: hier steht kein Name. */
 int izl_read_name(IzlInterp *ip, char *buf)
 {
     int n = 0;
@@ -64,6 +97,11 @@ int izl_sym_find(IzlInterp *ip, const char *name)
     return izl_sym_find_kind(ip, name, S_VAR);
 }
 
+/* Die internen Variablen der Sprache. Sie haben kein eigenes
+ * Symbol, sondern eine BV_...-Nummer; gelesen werden sie in
+ * izl_eval (N_BVAR), geschrieben nur bytesread und error_code
+ * (siehe bvar_writable in izl_run.c). Rueckgabe 0 = kein Treffer,
+ * darum beginnen die BV_...-Werte bei 1. */
 int izl_bvar_lookup(const char *name)
 {
     if (!izl_stricmp(name, "invoker")) return BV_INVOKER;
@@ -74,6 +112,11 @@ int izl_bvar_lookup(const char *name)
     return 0;
 }
 
+/* Naechsten freien Knoten aus dem Vorrat holen und leer
+ * zurueckgeben. a/b/next/sym stehen auf -1 ("nichts"), damit der
+ * Aufrufer nur fuellen muss, was seine Knotenart braucht.
+ * Ist der Vorrat voll, ist das ein Ladefehler mit Meldung;
+ * Rueckgabe -1 muss jeder Aufrufer weiterreichen. */
 static int new_node(IzlInterp *ip, int kind)
 {
     Node *n;
@@ -90,6 +133,17 @@ static int new_node(IzlInterp *ip, int kind)
 
 static int parse_binary(IzlInterp *ip, int minprec);
 
+/* Zahl aus dem Quelltext lesen und als N_NUM-Knoten ablegen.
+ * Schritt fuer Schritt: erst die Ziffern vor dem Punkt, dann die
+ * Nachkommastellen mit immer kleinerem Stellenwert (0.1, 0.01 ...),
+ * zuletzt ein moeglicher Exponent wie "e-3".
+ * Im Quelltext gilt immer der Dezimalpunkt. Nur bei EVAL mit
+ * deutschen Zahlen (ip->evalde) darf auch ein Komma der
+ * Dezimaltrenner sein - aber nur, wenn direkt eine Ziffer folgt,
+ * sonst waere es der Argumenttrenner einer Funktion.
+ * Der Exponent wird nur genommen, wenn wirklich Ziffern folgen;
+ * ein blosses "e" dahinter gehoert nicht zur Zahl (z. B. wenn eine
+ * Variable so heisst). Vorzeichen behandelt parse_unary. */
 static int parse_number(IzlInterp *ip)
 {
     double v, f;
@@ -116,6 +170,14 @@ static int parse_number(IzlInterp *ip)
     return node;
 }
 
+/* Zeichenkette in Anfuehrungszeichen lesen. Erlaubte
+ * Ersatzschreibweisen: \n wird zum Absatzzeichen \r der
+ * GEOS-Textobjekte (nicht zu \n), \t Tabulator, \f
+ * Seitenvorschub, \b Rueckschritt; jedes andere Zeichen nach
+ * einem "\" steht fuer sich selbst, also auch \" und \\.
+ * Laengere Texte als IZL_MAX_STR werden still abgeschnitten,
+ * aber bis zum schliessenden Zeichen weitergelesen.
+ * Fehlt das Schlusszeichen, ist das ein Ladefehler. */
 static int parse_string(IzlInterp *ip)
 {
     char buf[IZL_MAX_STR];
@@ -144,6 +206,16 @@ static int parse_string(IzlInterp *ip)
     return node;
 }
 
+/* Die kleinste Einheit eines Ausdrucks: Zahl, Text, Klammer oder
+ * Name. Die Reihenfolge der Pruefungen ist wichtig:
+ * 1. Zahl (auch ".5" ohne fuehrende Null),
+ * 2. Text in Anfuehrungszeichen,
+ * 3. Klammerausdruck - innen wieder ein voller Ausdruck,
+ * 4. Name: mit "(" dahinter ist es ein Funktionsaufruf, sonst
+ *    Variable/Feld, interne Variable oder eine Funktion ohne
+ *    Klammern wie PI oder NOW.
+ * Ein unbekannter Name ist schon beim Laden ein Fehler; Variablen
+ * muessen also vor Gebrauch unter "variables" definiert sein. */
 static int parse_primary(IzlInterp *ip)
 {
     char name[IZL_MAX_NAME + 1];
@@ -166,6 +238,12 @@ static int parse_primary(IzlInterp *ip)
     if (izl_read_name(ip, name)) {
         int fn, s, bv;
         izl_skip_ws(ip);
+        /* Funktionsaufruf: Die Argumente werden als Kette ueber
+         * "next" an den Aufrufknoten gehaengt (a = erstes
+         * Argument). So braucht der Knoten kein Feld fester
+         * Groesse, und izl_eval kann die Kette der Reihe nach
+         * auswerten. Argumenttrenner ist ","; bei deutschem EVAL
+         * zusaetzlich ";", weil dort das Komma in Zahlen steckt. */
         if (*ip->p == '(') {
             int last = -1, arg;
             fn = izl_func_lookup(name);
@@ -193,6 +271,13 @@ static int parse_primary(IzlInterp *ip)
             }
             return node;
         }
+        /* Kein Aufruf: erst als Variable/Feld suchen. Ein Feld
+         * braucht hier einen Index in eckigen Klammern; der
+         * Indexausdruck wird nur uebersetzt, ausgewertet wird er
+         * erst beim Ausfuehren, weil er Variablen enthalten kann.
+         * Ein Feld ohne Index ist an dieser Stelle ein Fehler -
+         * ausser als ganzes Argument mancher Funktionen, das
+         * regelt izl_eval beim Aufruf gesondert. */
         s = izl_sym_find(ip, name);
         if (s >= 0 && (ip->syms[s].kind == S_VAR || ip->syms[s].kind == S_ARR)) {
             if (*ip->p == '[') {
@@ -237,12 +322,24 @@ static int parse_primary(IzlInterp *ip)
     return -1;
 }
 
+/* Beginnt hinter der aktuellen Stelle ein neuer Wert? Das
+ * entscheidet, ob ein "%" Prozentzeichen ist ("50%") oder der
+ * Rest-Operator ("10 % 3"): Folgt ein Wert, ist es der Operator,
+ * sonst das Prozentzeichen. Nur Leerzeichen werden uebersprungen,
+ * ein Zeilenumbruch beendet den Ausdruck ohnehin. */
 static int starts_operand(const char *p)
 {
     while (*p == ' ' || *p == '\t') p++;
     return isdigit_((unsigned char)*p) || isalpha_((unsigned char)*p) || *p == '(' || *p == '"' || *p == '.';
 }
 
+/* Vorzeichen und Prozentzeichen, die am staerksten binden.
+ * Ein "-" vor einer blossen Zahl wird gleich in die Zahl
+ * eingerechnet statt einen eigenen Knoten zu kosten; vor allem
+ * anderen entsteht ein N_NEG-Knoten. Ein "+" ist wirkungslos.
+ * Danach darf noch ein Prozentzeichen folgen ("50%" = 0.5),
+ * auch mehrfach. Rekursion statt Schleife beim Vorzeichen,
+ * damit "--5" und "-(a+b)" von selbst richtig laufen. */
 static int parse_unary(IzlInterp *ip)
 {
     int node, a;
@@ -272,6 +369,12 @@ static int parse_unary(IzlInterp *ip)
     return a;
 }
 
+/* Welcher zweistellige Operator steht als naechstes da, und wie
+ * stark bindet er (Vorrangtabelle im Dateikopf)? Die Funktion
+ * schaut nur hin und verbraucht nichts; erst parse_binary
+ * rueckt den Lesezeiger um "len" Zeichen weiter, wenn es den
+ * Operator auch nimmt. Zwei Zeichen sind nur <>, <= und >=.
+ * Rueckgabe 0 heisst: hier endet der Ausdruck. */
 static int peek_op(IzlInterp *ip, int *prec, int *len)
 {
     const char *p;
@@ -300,6 +403,13 @@ static int peek_op(IzlInterp *ip, int *prec, int *len)
     return 0;
 }
 
+/* Ausdruck mit Operatoren lesen (Verfahren "Vorrang-Klettern"):
+ * Links steht ein Wert; solange der naechste Operator mindestens
+ * so stark bindet wie "minprec", wird er genommen und die rechte
+ * Seite mit hoeherer Schwelle (prec + 1) gelesen. Dadurch bindet
+ * "*" staerker als "+" und gleich starke Operatoren rechnen von
+ * links nach rechts, auch "^". Ein schwaecherer Operator bleibt
+ * fuer die aeussere Ebene liegen. */
 static int parse_binary(IzlInterp *ip, int minprec)
 {
     int left = parse_unary(ip);
@@ -324,6 +434,12 @@ int izl_parse_expr(IzlInterp *ip) { return parse_binary(ip, 0); }
 
 /* ---- Auswerten ------------------------------------------------------ */
 
+/* Zwei Werte vergleichen, Ergebnis -1/0/1 wie bei strcmp.
+ * Zwei Zahlen werden als Zahlen verglichen. Ist nur eine Seite
+ * eine Zahl, wird die andere umzuwandeln versucht, damit
+ * "x = \"5\"" nicht am Typ scheitert. Sonst entscheidet der
+ * Textvergleich ohne Ruecksicht auf Gross-/Kleinschreibung -
+ * so verhaelt sich auch die Parse-Library. */
 static int cmp_values(IzlInterp *ip, const IzlValue *a, const IzlValue *b)
 {
     double x, y;
@@ -339,6 +455,11 @@ static int cmp_values(IzlInterp *ip, const IzlValue *a, const IzlValue *b)
     return izl_stricmp(sa, sb);
 }
 
+/* Eine Feldzelle als Wert herausgeben. Bytefelder ($-Felder)
+ * speichern rohe Bytes und liefern darum immer eine Zahl;
+ * normale Felder kopieren ihren Wert (Text wird dupliziert,
+ * damit der Aufrufer ihn gefahrlos freigeben kann).
+ * Der Index ist hier schon geprueft. */
 static void array_cell(IzlInterp *ip, Sym *s, int i, IzlValue *out)
 {
     if (s->isbyte) izl_vnum(out, (double)s->bytes[i]);
@@ -346,6 +467,12 @@ static void array_cell(IzlInterp *ip, Sym *s, int i, IzlValue *out)
     (void)ip;
 }
 
+/* Einen Knotenbaum auswerten und das Ergebnis in "out" ablegen.
+ * Rueckgabe 1 heisst "Wert steht in out" - auch dann, wenn der
+ * Wert ein Fehlerwert ist; nur bei kaputtem Knoten oder
+ * Feldindex-Fehlern kommt 0 zurueck und die Meldung ist schon
+ * ausgegeben. Teilwerte a und b werden am Ende jedes Zweigs
+ * freigegeben, weil Texte darin eigene Kopien sind. */
 int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
 {
     Node *n;
@@ -358,6 +485,10 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
     switch (n->kind) {
     case N_NUM: izl_vnum(out, n->num); return 1;
     case N_STR: izl_vstr(out, n->str ? n->str : ""); return 1;
+    /* Variable lesen: kopieren, nicht verweisen, damit eine
+     * spaetere Zuweisung an dieselbe Variable das schon
+     * gelesene Ergebnis nicht veraendert. Ein Feld ohne Index
+     * ist hier ein Fehler (siehe parse_primary). */
     case N_VAR: {
         Sym *s = &ip->syms[n->sym];
         if (s->kind == S_ARR) {
@@ -368,6 +499,9 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         izl_vcopy(out, &s->val);
         return 1;
     }
+    /* Feldzelle lesen: Index auswerten, auf ganze Zahl abrunden
+     * (floor, also auch bei negativen Werten nach unten) und
+     * gegen die Feldgroesse pruefen, bevor zugegriffen wird. */
     case N_IDX: {
         Sym *s = &ip->syms[n->sym];
         int i;
@@ -386,6 +520,11 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         array_cell(ip, s, i, out);
         return 1;
     }
+    /* Interne Variable: invoker/invokersub beschreiben das
+     * Objekt, dessen Funktion gerade laeuft (leer bzw. 0, wenn
+     * keines); bytesread/error_code sind die Statuswerte der
+     * letzten Dateioperation; curdir ist das Verzeichnis, das
+     * das Backend zuletzt gemeldet hat. */
     case N_BVAR:
         switch (n->sym) {
         case BV_INVOKER:
@@ -400,6 +539,10 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         }
         izl_verr(out, IZL_E_GEN);
         return 0;
+    /* Vorzeichen und Prozent (naechster Fall) reichen einen
+     * Fehlerwert unveraendert weiter, statt ihn in eine zweite
+     * Meldung zu verwandeln; ein Text, der keine Zahl ist,
+     * wird zum Typfehler-Wert. */
     case N_NEG:
         izl_eval(ip, n->a, &a);
         if (a.type == IZL_T_ERR) { izl_vcopy(out, &a); izl_value_free(&a); return 1; }
@@ -414,6 +557,13 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         izl_value_free(&a);
         izl_vnum(out, x / 100.0);
         return 1;
+    /* Zweistelliger Operator: erst beide Seiten auswerten.
+     * Ein Fehlerwert auf einer Seite gewinnt und wird als
+     * Ergebnis weitergereicht. "&" haengt Texte aneinander
+     * (abgeschnitten auf IZL_MAX_STR), Vergleiche liefern
+     * 1 oder 0, alles andere rechnet mit Zahlen. Division und
+     * Rest durch Null sowie eine gebrochene Potenz einer
+     * negativen Zahl werden Fehlerwerte statt Absturz. */
     case N_BIN: {
         int r = 1;
         izl_eval(ip, n->a, &a);
@@ -463,6 +613,14 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         izl_value_free(&b);
         return r;
     }
+    /* Funktionsaufruf: Argumentkette auswerten und der Reihe
+     * nach in ein Feld legen. Funktionen mit "expand" (SUM,
+     * MAX, AND ...) bekommen ein ganzes Feld als einzelne
+     * Argumente ausgerollt; bei allen anderen ist ein Feld
+     * ohne Index ein Fehler. Mehr als IZL_ARGMAX Argumente
+     * werden still abgeschnitten. Die Argumentwerte gehoeren
+     * danach dem Aufrufer und werden hier freigegeben; das
+     * Ergebnis hat die Funktion schon in "out" kopiert. */
     case N_CALL: {
         IzlValue *args;
         int argc = 0, k, r, exp = izl_func_expands(n->sym);
@@ -494,6 +652,15 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
 }
 
 /* Ausdruck aus einer Zeichenkette (EVAL und Tests) */
+/* Ausdruck aus einer Zeichenkette auswerten (EVAL-Funktion und
+ * Tests). Dazu wird der Lesezeiger kurz auf den Text umgehaengt
+ * und danach wieder zurueckgesetzt; auch die Zeilennummer wird
+ * gerettet, damit Fehlermeldungen weiter zur Programmzeile
+ * gehoeren. Die neu gebauten Knoten werden am Ende wieder aus
+ * dem Vorrat entfernt (samt ihrer Texte), sonst wuerde jeder
+ * EVAL-Aufruf Knoten verbrauchen, bis der Vorrat voll ist.
+ * Ein einzelnes ";" am Ende wird geduldet, anderer Rest ist
+ * ein Fehler. */
 int izl_eval_string(IzlInterp *ip, const char *expr, IzlValue *out)
 {
     const char *sp = ip->p;

@@ -8,6 +8,18 @@
  *
  * Copyright 2026 Johannes Moeller, Apache License 2.0
  */
+/*
+ * So haengt diese Datei zusammen:
+ * Die Tabelle "funcs" beschreibt jede eingebaute Funktion mit
+ * Name, erlaubter Argumentzahl und der Angabe, ob ein ganzes
+ * Feld als Argumentliste ausgerollt wird. Die Reihenfolge der
+ * Tabelle muss genau der Reihenfolge der F_...-Nummern oben
+ * entsprechen - die Nummer ist der Index in die Tabelle.
+ * Beim Laden sucht izl_func_lookup den Namen und merkt sich nur
+ * die Nummer im Knoten; beim Ausfuehren landet alles in der
+ * einen grossen Verzweigung von izl_func_call. Darueber stehen
+ * kleine Helfer fuer Zeichen, Zufall, Datum und Uhrzeit.
+ */
 #include <string.h>
 #include <math.h>
 #include "izl_int.h"
@@ -26,6 +38,10 @@ enum {
     F_COUNT_
 };
 
+/* Beschreibung einer Funktion: min/max = erlaubte Zahl der
+ * Argumente, max -1 heisst "beliebig viele" (SUM, MAX ...).
+ * expand = 1 heisst: Ein Feld als Argument wird in seine
+ * Zellen ausgerollt, SUM(feld) addiert also alle Zellen. */
 typedef struct { const char *name; short min, max; short expand; } FuncDef;
 
 /* max = -1: beliebig viele; expand: Felder werden als Liste uebergeben */
@@ -49,6 +65,9 @@ static const FuncDef funcs[F_COUNT_] = {
     {"TRUNC",1,1,0},{"UPPER",1,1,0},{"VALUE",1,1,0},{"WEEKDAY",1,1,0},{"YEAR",1,1,0}
 };
 
+/* Funktionsname in Nummer uebersetzen, ohne Ruecksicht auf
+ * Gross-/Kleinschreibung. Lineare Suche genuegt: Sie laeuft
+ * nur beim Laden eines Programms, nicht bei jedem Aufruf. */
 int izl_func_lookup(const char *name)
 {
     int i;
@@ -65,6 +84,13 @@ const char *izl_func_name(int fn)
 int izl_func_expands(int fn) { return fn >= 0 && fn < F_COUNT_ && funcs[fn].expand; }
 
 /* GEOS-Zeichensatz (obere Haelfte wie Mac Roman): Umlaute gross/klein */
+/* Gross-/Kleinschreibung im GEOS-Zeichensatz: Die obere
+ * Haelfte ist wie Mac Roman belegt, Umlaute stehen dort an
+ * festen Plaetzen (z. B. kleines ae = 0x8a, grosses = 0x80).
+ * Die Paare unten sind diese Zuordnung in beiden Richtungen;
+ * alles andere bleibt unveraendert. isalpha_g erkennt
+ * zusaetzlich die Buchstaben der oberen Haelfte und das
+ * scharfe S (0xa7), damit PROPER Wortanfaenge richtig findet. */
 static int up(int c)
 {
     if (c >= 'a' && c <= 'z') return c - 32;
@@ -90,18 +116,33 @@ static int isalpha_g(int c)
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0x80 && c <= 0x9f) || c == 0xa7;
 }
 
+/* Zufallszahl zwischen 0 und 1 aus einem einfachen
+ * Linear-Kongruenz-Generator: Der Zustand ip->rnd wird mit
+ * festen Konstanten weitergedreht und die mittleren Bits
+ * werden als Bruch gelesen. Die Konstanten sind die
+ * klassischen Werte dieses Verfahrens; ihre Herkunft ist im
+ * Code nicht weiter dokumentiert. Der Startwert ist fest
+ * (siehe izl_new), die Folge ist darum bei jedem Programmstart
+ * dieselbe - fuer Tests praktisch, fuer Spiele ausreichend. */
 static double rnd(IzlInterp *ip)
 {
     ip->rnd = ip->rnd * 1103515245UL + 12345UL;
     return (double)((ip->rnd >> 8) & 0xFFFFFFUL) / 16777216.0;
 }
 
+/* Jetzt als Datumskennzahl: Das Backend liefert Sekunden seit
+ * dem 1.1.1900, daraus wird Tage mit Uhrzeit als Nachkomma.
+ * Die +1, weil der 1.1.1900 selbst die Kennzahl 1 hat.
+ * Ohne Backend-Uhr kommt 1 heraus (Mitternacht am 1.1.1900). */
 static double serial_now(IzlInterp *ip)
 {
     double secs = ip->be.now ? ip->be.now(ip->be.user) : 0.0;
     return 1.0 + secs / 86400.0;
 }
 
+/* Uhrzeit aus dem Nachkommateil der Kennzahl holen. Gerundet
+ * wird auf die naechste Sekunde; 23:59:59.9 darf dabei nicht
+ * zu 24:00:00 werden, darum die Begrenzung auf 86399. */
 static int split_time(double serial, int *h, int *m, int *s)
 {
     double fr = serial - floor(serial);
@@ -113,6 +154,9 @@ static int split_time(double serial, int *h, int *m, int *s)
     return 1;
 }
 
+/* Ganze Zahl aus einem Text lesen (fuer DATEVALUE/TIMEVALUE),
+ * Leerzeichen davor sind erlaubt. Rueckgabe ist die Zahl der
+ * gelesenen Ziffern, 0 heisst "keine Zahl da". */
 static int read_int(const char **p, long *v)
 {
     int n = 0;
@@ -122,6 +166,14 @@ static int read_int(const char **p, long *v)
     return n;
 }
 
+/* Datumstext lesen. Das Trennzeichen entscheidet ueber die
+ * Reihenfolge, wie es die Parse-Library tat: Punkte deutsch
+ * (14.12.2026), Schraegstriche amerikanisch (12/14/2026),
+ * Bindestriche ISO (2026-12-14). Zweistellige Jahre werden
+ * mit der Grenze 50 eingeordnet (49 -> 2049, 50 -> 1950).
+ * Geprueft werden nur Monat 1..12 und Tag 1..31; ein
+ * 31. Februar wird nicht abgefangen, sondern von der
+ * Datumsrechnung in den Maerz weitergerechnet. */
 static int parse_date(const char *s, double *out)
 {
     long a, b, c, y;
@@ -147,6 +199,9 @@ static int parse_date(const char *s, double *out)
     return 1;
 }
 
+/* Uhrzeittext lesen: "h:m" oder "h:m:s", dahinter darf am/pm
+ * stehen (12 am = 0 Uhr, 12 pm bleibt 12). Ergebnis ist der
+ * Tagesbruchteil, der zur Datumskennzahl addiert werden kann. */
 static int parse_time(const char *s, double *out)
 {
     long h, m, sec = 0;
@@ -164,6 +219,11 @@ static int parse_time(const char *s, double *out)
     return 1;
 }
 
+/* Teiltext herausschneiden, fuer LEFT, RIGHT und MID.
+ * Anfang und Laenge werden auf den vorhandenen Text
+ * begrenzt statt Fehler zu melden: Zu grosse Angaben geben
+ * einfach den Rest des Textes, negative eine leere
+ * Zeichenkette. Gezaehlt wird ab 0, wie in der Parse-Library. */
 static void substr(IzlValue *out, const char *s, long start, long n)
 {
     char buf[IZL_MAX_STR];
@@ -178,6 +238,19 @@ static void substr(IzlValue *out, const char *s, long start, long n)
     izl_vstr(out, buf);
 }
 
+/* Eine eingebaute Funktion ausfuehren. Ablauf:
+ * 1. Argumentzahl gegen die Tabelle pruefen.
+ * 2. ISERR darf als einzige Funktion einen Fehlerwert sehen;
+ *    bei allen anderen wird ein Fehlerwert unter den
+ *    Argumenten unveraendert als Ergebnis weitergereicht.
+ * 3. Die grosse Verzweigung rechnet und legt das Ergebnis in
+ *    "out" ab. Ein "break" aus einem Fall heraus bedeutet
+ *    durchgehend "Wert ausserhalb des Bereichs" und landet
+ *    unten beim Fehlerwert IZL_E_NUM.
+ * Die Makros NUM/STR/RET ersparen die staendige Wiederholung:
+ * NUM holt Argument k als Zahl (Typfehler bricht ab), STR als
+ * Text, RET gibt eine Zahl zurueck und faengt NaN und
+ * Ueberlauf als Fehlerwert ab. */
 int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
 {
     double x[8], acc;
@@ -222,6 +295,8 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
     case F_INT: NUM(0); RET(floor(x[0]));
     case F_TRUNC: NUM(0); RET(x[0] < 0 ? -floor(-x[0]) : floor(x[0]));
     case F_MOD: NUM(0); NUM(1); if (x[1] == 0) { izl_verr(out, IZL_E_DIV0); return 1; } RET(fmod(x[0], x[1]));
+    /* Fakultaet nur fuer ganze Zahlen 0..170; 170! ist die
+     * groesste Fakultaet, die noch in eine double passt. */
     case F_FACT:
         NUM(0);
         if (x[0] < 0 || x[0] > 170 || x[0] != floor(x[0])) break;
@@ -242,6 +317,12 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
     case F_RANDOM: RET(rnd(ip));
     case F_RANDOMN: NUM(0); if (x[0] < 1) break; RET(floor(rnd(ip) * floor(x[0])));
 
+    /* Listenfunktionen laufen einmal ueber alle Argumente und
+     * sammeln dabei alles, was irgendeine von ihnen braucht:
+     * Summe, Quadratsumme (fuer STD/STDP), Produkt, groesster
+     * und kleinster Wert und das AND/OR-Ergebnis. STD ist die
+     * Stichproben-Abweichung (Teiler n-1, braucht mindestens
+     * zwei Werte), STDP die der Grundgesamtheit (Teiler n). */
     /* Listen */
     case F_SUM: case F_AVG: case F_PRODUCT: case F_MAX: case F_MIN:
     case F_STD: case F_STDP: case F_AND: case F_OR: {
@@ -267,6 +348,8 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         }
         break;
     }
+    /* CHOOSE waehlt ab 0: CHOOSE(0, a, b) ist a. Das Ergebnis
+     * wird kopiert, damit es unabhaengig vom Argument bleibt. */
     case F_CHOOSE:
         NUM(0);
         i = (int)floor(x[0]);
@@ -274,6 +357,12 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         izl_vcopy(out, &args[i + 1]);
         return 1;
 
+    /* Finanzfunktionen mit den Formeln der Parse-Library:
+     * FV/PV/PMT/TERM rechnen mit Zinseszins; bei Zinssatz 0
+     * wuerde die Formel durch Null teilen, darum steht dort
+     * die einfache Summe ohne Zinsen. DDB schreibt degressiv
+     * mit doppeltem Satz ab und rechnet Jahr fuer Jahr, weil
+     * der Restwert nie unter den Schrottwert fallen darf. */
     /* Finanzen (Formeln wie in Library/Parse) */
     case F_CTERM: NUM(0); NUM(1); NUM(2); if (x[0] <= -1 || x[2] == 0 || x[1] / x[2] <= 0) break;
         RET(IZL_LN(x[1] / x[2]) / IZL_LN(1 + x[0]));
@@ -302,6 +391,9 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         RET((x[0] - x[1]) * (x[2] - x[3] + 1) * 2 / (x[2] * (x[2] + 1)));
     case F_TERM: NUM(0); NUM(1); NUM(2); if (x[0] == 0 || x[1] <= -1) break; if (x[1] == 0) RET(x[2] / x[0]);
         RET(IZL_LN(1 + x[2] * x[1] / x[0]) / IZL_LN(1 + x[1]));
+    /* NPV: Erstes Argument ist der Zinssatz, die folgenden
+     * Zahlungen werden je ein Jahr weiter abgezinst (Faktor f
+     * waechst pro Zahlung um (1+Zins)). */
     case F_NPV: {
         double r, v, sum = 0, f = 1;
         if (!izl_tonum(ip, &args[0], &r)) { izl_verr(out, IZL_E_TYPE); return 1; }
@@ -312,6 +404,12 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         }
         RET(sum);
     }
+    /* IRR sucht den Zinssatz, bei dem der Kapitalwert null
+     * wird, mit dem Newton-Verfahren: Startwert ist das erste
+     * Argument, danach wird in hoechstens 100 Schritten
+     * verbessert (fv = Kapitalwert, d = seine Ableitung).
+     * Bricht die Ableitung weg oder rutscht der Zins auf -1
+     * oder darunter, gibt es kein Ergebnis (Fehlerwert). */
     case F_IRR: {
         double r, v, f, d, fv, k;
         int it;
@@ -333,6 +431,12 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         break;
     }
 
+    /* Zeichenketten: CHAR/CODE wandeln zwischen Zeichen und
+     * seinem Byte im GEOS-Zeichensatz, CLEAN wirft Steuerzeichen
+     * heraus, EXACT vergleicht genau (mit Gross-/Klein-
+     * schreibung, anders als "=" im Ausdruck). FIND sucht ab
+     * einer Startposition und meldet die Stelle ab 0; nicht
+     * gefunden ist ein Fehlerwert, keine -1. */
     /* Zeichenketten */
     case F_CHAR: NUM(0); if (x[0] < 1 || x[0] > 255) break; buf[0] = (char)(int)x[0]; buf[1] = 0; izl_vstr(out, buf); return 1;
     case F_CODE: STR(0, s0); RET((double)(unsigned char)s0[0]);
@@ -356,6 +460,9 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
     case F_LENGTH: STR(0, s0); RET((double)strlen(s0));
     case F_LOWER: STR(0, s0); for (i = 0; s0[i]; i++) s0[i] = (char)low((unsigned char)s0[i]); izl_vstr(out, s0); return 1;
     case F_UPPER: STR(0, s0); for (i = 0; s0[i]; i++) s0[i] = (char)up((unsigned char)s0[i]); izl_vstr(out, s0); return 1;
+    /* PROPER schreibt jedes Wort mit grossem Anfangsbuchstaben:
+     * inword merkt sich, ob wir mitten in einem Wort sind;
+     * jedes Nicht-Buchstaben-Zeichen beginnt ein neues Wort. */
     case F_PROPER: {
         int inword = 0;
         STR(0, s0);
@@ -367,6 +474,11 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         izl_vstr(out, s0);
         return 1;
     }
+    /* REPEAT und REPLACE (naechster Fall) bauen den neuen Text
+     * Stueck fuer Stueck in buf und hoeren an der
+     * IZL_MAX_STR-Grenze auf, statt zu ueberlaufen. REPLACE
+     * ersetzt ab einer Stelle eine Anzahl Zeichen durch einen
+     * neuen Text; Stellen ausserhalb werden begrenzt. */
     case F_REPEAT: {
         long l, k, cnt;
         STR(0, s0); NUM(1);
@@ -388,6 +500,10 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         for (i = (int)(st + cnt); i < l && nn < IZL_MAX_STR - 1; i++) buf[nn++] = s0[i];
         buf[nn] = 0; izl_vstr(out, buf); return 1;
     }
+    /* TRIM: Leerzeichen am Anfang und Ende weg, mehrfache
+     * innen zu einem zusammenziehen. "sp" merkt sich ein
+     * ausstehendes Leerzeichen, das nur geschrieben wird,
+     * wenn noch ein Zeichen folgt. */
     case F_TRIM: {
         int sp = 0;
         STR(0, s0); nn = 0;
@@ -410,6 +526,9 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         izl_num_to_str(x[0], buf, (int)x[1], &ip->loc);
         izl_vstr(out, buf);
         return 1;
+    /* VALUE macht aus einem Text eine Zahl: erst
+     * sprachneutral, dann im Format der Sprachversion, damit
+     * auch "1.234,5" in der deutschen Fassung geht. */
     case F_VALUE: {
         double v;
         if (args[0].type == IZL_T_NUM) RET(args[0].num);
@@ -418,6 +537,11 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         izl_verr(out, IZL_E_TYPE);
         return 1;
     }
+    /* EVAL wertet einen Text als Ausdruck aus. Bei deutschen
+     * Zahlen ("numbers local;") darf darin das Komma der
+     * Dezimaltrenner sein; dafuer wird ip->evalde nur fuer
+     * diesen einen Aufruf gesetzt und danach wieder
+     * zurueckgenommen, auch bei verschachteltem EVAL. */
     case F_EVAL: {
         int save = ip->evalde;
         STR(0, s0);
@@ -427,6 +551,14 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
         return 1;
     }
 
+    /* Datum und Zeit auf der Kennzahl (1 = 1.1.1900):
+     * DATE legt zweistellige Jahre immer ins 20. Jahrhundert
+     * (anders als DATEVALUE mit seiner 50er-Grenze) - so tat
+     * es die Parse-Library. NOW hat die Uhrzeit im
+     * Nachkommateil, TODAY ist derselbe Tag um Mitternacht.
+     * WEEKDAY zaehlt 1 = Sonntag bis 7 = Samstag; die Formel
+     * nutzt, dass der 1.1.1900 ein Montag war (Kennzahl 1
+     * ergibt 2). */
     /* Datum und Zeit */
     case F_DATE: NUM(0); NUM(1); NUM(2);
         if (x[0] < 100) x[0] += 1900;

@@ -9,12 +9,32 @@
  *
  * Copyright 2026 Johannes Moeller, Apache License 2.0
  */
+/*
+ * So haengt diese Datei zusammen:
+ * izl_load liest ein Programm Abschnitt fuer Abschnitt
+ * (variables, Objekte, Funktionen) und uebersetzt es dabei in
+ * drei Vorraete: Symbole (Namen), Objektinstanzen und
+ * Anweisungen (Stmt). Ausdruecke werden von izl_expr.c in
+ * Knotenbaeume uebersetzt, auf die Anweisungen nur verweisen.
+ * Ausgefuehrt wird spaeter in exec(): eine Schleife ueber die
+ * Anweisungen, Spruenge fuer if/while stehen schon fertig in
+ * den Anweisungen. Alles Sichtbare (Fenster, Zeichnen, Dateien,
+ * Ton) macht das Backend ueber Rueckrufe; der Kern selbst
+ * kennt nur Zahlen, Texte und Objekte als Daten.
+ * Oeffentliche Schnittstelle ist izl.h, interne Daten stehen
+ * in izl_int.h.
+ */
 #include <string.h>
 #include <math.h>
 #include "izl_int.h"
 
 #define DE (ip->loc.german)
 
+/* Schluesselwoerter der Objektarten; die Stellung in der Liste
+ * ist zugleich die Typnummer (IZL_O_... in izl.h), darum steht
+ * vorne ein leerer Eintrag. Darunter die Farbnamen in der
+ * Reihenfolge der GEOS-Farbpalette (Index = Farbnummer) und
+ * die eingebauten Klaenge fuer play. */
 static const char *objkw[] = { "", "frame", "button", "label", "text", "value",
                                "menu_item", "graphic", "file", "filesel", 0 };
 static const char *colornames[] = { "black", "blue", "green", "cyan", "red",
@@ -23,6 +43,8 @@ static const char *colornames[] = { "black", "blue", "green", "cyan", "red",
 static const char *soundnames[] = { "error", "warning", "notify", "no_input",
                                     "key_click", "alarm", 0 };
 
+/* Wort in einer null-terminierten Tabelle suchen, ohne
+ * Ruecksicht auf Gross-/Kleinschreibung; -1 = nicht gefunden. */
 static int kw_index(const char **tab, const char *w)
 {
     int i;
@@ -51,6 +73,12 @@ static int color_of(IzlInterp *ip, IzlValue *v)
 /*  Symbole                                                              */
 /* ===================================================================== */
 
+/* Neues Symbol in den Vorrat legen. Ein Symbol ist ein Name
+ * mit Art (Variable, Feld, Objekt, Funktion); was es sonst
+ * noch traegt, haengt von der Art ab (siehe Sym in izl_int.h).
+ * fstart startet auf -1: Eine Funktion darf schon aufgerufen
+ * werden, bevor ihre Definition gelesen ist (Vorwaertsverweis),
+ * erst am Ladeende wird geprueft, ob sie wirklich existiert. */
 static int new_sym(IzlInterp *ip, const char *name, int kind)
 {
     Sym *s;
@@ -66,6 +94,9 @@ static int new_sym(IzlInterp *ip, const char *name, int kind)
     return ip->nsyms++;
 }
 
+/* Funktionssymbol holen oder anlegen - fuer Definition,
+ * invokes und call gleichermassen, damit alle drei denselben
+ * Eintrag treffen, egal in welcher Reihenfolge sie kommen. */
 static int func_sym(IzlInterp *ip, const char *name)
 {
     int s = izl_sym_find_kind(ip, name, S_FUNC);
@@ -77,6 +108,9 @@ static int func_sym(IzlInterp *ip, const char *name)
 /*  Hilfen zum Lesen                                                     */
 /* ===================================================================== */
 
+/* Lesehilfen: at_end/peek schauen nur hin, expect verbraucht
+ * das Zeichen und meldet sonst einen Ladefehler mit der
+ * passenden Meldung (fehlendes ";" ist der haeufigste Fall). */
 static int at_end(IzlInterp *ip) { izl_skip_ws(ip); return *ip->p == 0; }
 
 static int expect(IzlInterp *ip, char c)
@@ -97,6 +131,11 @@ static int expect(IzlInterp *ip, char c)
 static int peek(IzlInterp *ip, char c) { izl_skip_ws(ip); return *ip->p == c; }
 
 /* konstanten Ausdruck beim Laden auswerten */
+/* Ausdruck schon beim Laden auswerten, fuer Anfangswerte und
+ * Objektangaben wie display oder position. Variablen koennen
+ * darin vorkommen, wenn sie vorher definiert wurden; ein
+ * Fehlerwert oder eine schon gemeldete Meldung macht die
+ * ganze Definition ungueltig. */
 static int load_eval(IzlInterp *ip, IzlValue *v)
 {
     int n = izl_parse_expr(ip);
@@ -109,6 +148,9 @@ static int load_eval(IzlInterp *ip, IzlValue *v)
     return !ip->haserr;
 }
 
+/* Wie load_eval, aber das Ergebnis muss eine Zahl sein und
+ * wird auf die naechste ganze Zahl gerundet (Groessen und
+ * Positionen sind ganzzahlig). */
 static int load_int(IzlInterp *ip, int *out)
 {
     IzlValue v;
@@ -125,12 +167,21 @@ static int load_int(IzlInterp *ip, int *out)
     return 1;
 }
 
+/* Anweisung leer anlegen: Alle Verweise stehen auf -1
+ * ("nicht vorhanden"), damit jede Anweisungsart nur die
+ * Felder fuellen muss, die sie braucht. Welche Felder das
+ * sind, steht bei den einzelnen Faellen in func_statement
+ * und exec. */
 static void stmt_init(Stmt *st)
 {
     memset(st, 0, sizeof *st);
     st->sym = st->idx = st->e1 = st->e2 = st->e3 = st->jump = -1;
 }
 
+/* Naechste Anweisung aus dem Vorrat holen. Die Quellzeile wird
+ * mitgespeichert, damit Fehlermeldungen und Trace spaeter die
+ * richtige Zeile nennen, obwohl der Quelltext dann nicht mehr
+ * gelesen wird. */
 static int new_stmt(IzlInterp *ip, int kind)
 {
     Stmt *st;
@@ -201,6 +252,15 @@ static int store_bvar(IzlInterp *ip, int bv, IzlValue *v)
 /*  variables-Abschnitt                                                  */
 /* ===================================================================== */
 
+/* Eine Definition im variables-Abschnitt lesen. Drei Formen:
+ * interne Variable (oben behandelt), Feld mit Groesse in
+ * eckigen Klammern und einfache Variable mit Anfangswert.
+ * Der Anfangswert legt zugleich den Typ fest (vtype): Eine
+ * als Text definierte Variable wandelt spaeter Zahlen in Text
+ * um und umgekehrt (siehe store). Eine einfache Variable darf
+ * erneut definiert werden und bekommt dann den neuen Wert;
+ * ein Feld dagegen nicht, weil seine Zellen schon angelegt
+ * sind. */
 static int var_definition(IzlInterp *ip, const char *name)
 {
     int s = izl_sym_find(ip, name), i, cnt;
@@ -230,6 +290,15 @@ static int var_definition(IzlInterp *ip, const char *name)
         izl_value_free(&v);
         return i && expect(ip, ';');
     }
+    /* Feld: Groesse lesen (1 bis 16000 Zellen; die Grenze ist
+     * gewaehlt, ihre Herkunft ist nicht dokumentiert), dann
+     * die Zellen anlegen. Mit "= $..." wird es ein Bytefeld
+     * fuer rohe Bytes (Datei-Bloecke), sonst ein Feld aus
+     * Werten. Anfangswerte stehen als Liste hinter "="; sind
+     * es weniger als Zellen, wird der letzte Wert in die
+     * restlichen Zellen wiederholt, sind es mehr, werden die
+     * ueberzaehligen gelesen, aber weggeworfen. Ob das Feld
+     * Text enthaelt, entscheidet der erste Text-Anfangswert. */
     if (peek(ip, '[')) {
         IzlValue v;
         ip->p++;
@@ -292,6 +361,14 @@ static int var_definition(IzlInterp *ip, const char *name)
 /* ===================================================================== */
 
 /* Objektverweis "name", "name[ausdruck]" oder "invoker" lesen */
+/* Objektverweis in einer Anweisung lesen und in Symbol plus
+ * optionalen Indexausdruck uebersetzen. "invoker" ist das
+ * Objekt, dessen Funktion gerade laeuft, und bekommt die
+ * Sondernummer REF_INVOKER. Der Index wird nur uebersetzt,
+ * nicht ausgewertet - das geschieht bei jedem Ausfuehren neu
+ * in resolve_obj, weil er Variablen enthalten kann. Ein
+ * Objektfeld ohne Index und ein Einzelobjekt mit Index sind
+ * schon hier Ladefehler. */
 static int read_objref(IzlInterp *ip, short *sym, short *idx)
 {
     char name[IZL_MAX_NAME + 1];
@@ -325,6 +402,15 @@ static int read_objref(IzlInterp *ip, short *sym, short *idx)
     return 1;
 }
 
+/* Kopf einer Objektdefinition lesen: Name, moegliche
+ * Feldgroesse und moegliches Elternobjekt hinter dem Komma.
+ * Danach werden die Instanzen angelegt (eine, oder so viele
+ * wie die Feldgroesse sagt) und mit Vorgaben gefuellt:
+ * sichtbar, Stiftbreite 1, Inhalt leer bzw. 0 bei value.
+ * Die folgenden Zeilen bis "end;" beschreiben dieses Objekt;
+ * dafuer merken sich ip->curobj und ip->section den Zustand.
+ * Erst bei "end;" erfaehrt das Backend von dem Objekt
+ * (obj_modifier), damit es gleich mit allen Angaben entsteht. */
 static int obj_definition(IzlInterp *ip, int type)
 {
     char name[IZL_MAX_NAME + 1];
@@ -388,6 +474,15 @@ static int obj_definition(IzlInterp *ip, int type)
     return 1;
 }
 
+/* Eine Angabe innerhalb einer Objektdefinition. Alles gilt
+ * fuer alle Instanzen des Objekts zugleich (Schleife ueber n).
+ * display setzt den Anfangstext (bei frame der Titel, bei
+ * value eine Zahl), invokes die Funktion fuer Klicks,
+ * position/char_size/pixel_size Lage und Groesse in Zeichen
+ * bzw. Pixeln, wrap die Umbruchbreite. Die reinen
+ * Schalterwoerter (hidden, box, horizontal ...) setzen nur
+ * ein Flag; hidden versteckt das Objekt zusaetzlich gleich.
+ * Bei "end;" wird das Objekt ans Backend gemeldet. */
 static int obj_modifier(IzlInterp *ip, const char *w)
 {
     Sym *sy = &ip->syms[ip->curobj];
@@ -525,6 +620,9 @@ static int read_target(IzlInterp *ip, const char *name, Stmt *st, int allow_whol
     return 1;
 }
 
+/* Ausdruck hinter einem Komma lesen, wenn eines da ist
+ * (z. B. die Anzahl bei get/put); sonst -1 fuer "nicht
+ * angegeben". need_expr verlangt den Ausdruck dagegen. */
 static int opt_expr(IzlInterp *ip, short *e)
 {
     *e = -1;
@@ -546,6 +644,15 @@ static int need_expr(IzlInterp *ip, short *e)
     return 1;
 }
 
+/* Eine Anweisung innerhalb einer Funktion uebersetzen. Jede
+ * Anweisung wird ein Stmt im Vorrat; Ausdruecke darin sind
+ * Knotennummern aus izl_expr.c. Die Reihenfolge der Pruefungen
+ * ist die der Schluesselwoerter; was keines davon ist, muss
+ * eine Zuweisung an eine Variable sein (ganz unten).
+ * if/while/else werden hier schon in Spruenge aufgeloest:
+ * ip->cstack merkt sich die offenen Bloecke, und sobald das
+ * passende else/end_if/end_while kommt, wird das Sprungziel
+ * in die wartende Anweisung nachgetragen. */
 static int func_statement(IzlInterp *ip, const char *w)
 {
     int si;
@@ -570,6 +677,10 @@ static int func_statement(IzlInterp *ip, const char *w)
         ip->cstack[ip->csp++] = si;
         return expect(ip, ';');
     }
+    /* else: Der if-Sprung (bei falscher Bedingung) zielt auf
+     * die erste Anweisung hinter dem else; die else-Anweisung
+     * selbst springt spaeter ans Ende, ihr Ziel traegt end_if
+     * nach. Darum ersetzt else den if-Eintrag im Stapel. */
     if (!izl_stricmp(w, "else")) {
         int top;
         if (ip->csp == 0 || ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_IF) {
@@ -596,6 +707,9 @@ static int func_statement(IzlInterp *ip, const char *w)
         ip->stmts[top].jump = (short)si;
         return expect(ip, ';');
     }
+    /* end_while: Ruecksprung an den Schleifenkopf, und der
+     * Kopf springt bei falscher Bedingung hinter die Schleife.
+     * Beide Ziele stehen damit fest, exec muss nur folgen. */
     if (!izl_stricmp(w, "end_while")) {
         int top;
         if (ip->csp == 0 || ip->stmts[ip->cstack[ip->csp - 1]].kind != ST_WHILE) {
@@ -619,6 +733,10 @@ static int func_statement(IzlInterp *ip, const char *w)
         ip->stmts[si].sym = (short)fs;
         return expect(ip, ';');
     }
+    /* get objekt, ziel {,anzahl}: Das Objekt steht in e3/jump,
+     * weil sym/idx schon das Ziel beschreiben (read_target).
+     * Ein ganzes Bytefeld darf Ziel sein (Block-Lesen), darum
+     * allow_whole_array = 1. */
     if (!izl_stricmp(w, "get")) {
         short osym, oidx;
         si = new_stmt(ip, ST_GET);
@@ -647,6 +765,11 @@ static int func_statement(IzlInterp *ip, const char *w)
         if (!read_objref(ip, &st->sym, &st->idx)) return 0;
         return expect(ip, ';');
     }
+    /* set objekt, attribut, wert: Das Attribut wird als
+     * Nummer in sub abgelegt (0 Stiftposition mit zwei Werten,
+     * 1 Stiftfarbe, 2 Fuellfarbe, 3 Stiftbreite), damit exec
+     * keine Texte mehr vergleichen muss. Dasselbe Muster bei
+     * draw/fill (Form als Nummer) und seek (Art als Nummer). */
     if (!izl_stricmp(w, "set")) {
         char attr[IZL_MAX_NAME + 1];
         si = new_stmt(ip, ST_SET);
@@ -691,6 +814,11 @@ static int func_statement(IzlInterp *ip, const char *w)
         if (mv && (!expect(ip, ',') || !need_expr(ip, &ip->stmts[si].e2))) return 0;
         return expect(ip, ';');
     }
+    /* play ist zweideutig: ein eingebauter Klangname oder ein
+     * Ausdruck mit Dateinamen. Erst wird der Name versucht;
+     * ist es keiner der Klaenge oder gibt es eine Variable
+     * dieses Namens, wird der Lesezeiger zurueckgesetzt und
+     * die Stelle als Ausdruck gelesen. */
     if (!izl_stricmp(w, "play")) {
         const char *save = ip->p;
         int sl = ip->line, k;
@@ -724,6 +852,11 @@ static int func_statement(IzlInterp *ip, const char *w)
         if (si < 0 || !need_expr(ip, &ip->stmts[si].e1)) return 0;
         return expect(ip, ';');
     }
+    /* Kein Schluesselwort: Dann muss es eine Zuweisung sein.
+     * read_target prueft, ob das Ziel existiert; ein
+     * unbekanntes Wort wird so zur verstaendlichen Meldung
+     * statt zu einem Raetsel. Die eval-Anweisung oben benutzt
+     * dieselbe Anweisungsart ohne Ziel (nur auswerten). */
     /* Zuweisung: name {[index]} = ausdruck */
     si = new_stmt(ip, ST_ASSIGN);
     if (si < 0) return 0;
@@ -737,6 +870,12 @@ static int func_statement(IzlInterp *ip, const char *w)
 /*  Laden                                                                */
 /* ===================================================================== */
 
+/* Interpreter anlegen: alle Vorraete in fester Groesse aus
+ * izl.h (Symbole, Objekte, Knoten, Anweisungen). Feste
+ * Groessen statt wachsender Listen halten den Kern einfach
+ * und den Speicherverbrauch vorhersehbar - wichtig auf den
+ * Zielsystemen. Schlaegt eine Anforderung fehl, wird alles
+ * wieder freigegeben und 0 zurueckgegeben. */
 IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
 {
     IzlInterp *ip;
@@ -759,6 +898,14 @@ IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
         izl_mfree(ip);
         return 0;
     }
+    /* Vorgaben: Zahlenformat ist erst einmal das der
+     * Sprachversion, aber ohne Tausenderzeichen, damit
+     * Rechenergebnisse wieder lesbar bleiben; "numbers local;"
+     * im Programm kann das aendern. Der Zufalls-Startwert ist
+     * fest, damit RANDOM-Folgen reproduzierbar sind; die Zahl
+     * wirkt wie ein Datum, ihre Herkunft ist nicht
+     * dokumentiert. Zum Schluss fragt der Kern das Backend
+     * nach dem aktuellen Verzeichnis fuer curdir. */
     ip->be = *be;
     ip->loc = loc ? *loc : izl_locale_en;
     ip->numloc = ip->loc;
@@ -773,6 +920,12 @@ IzlInterp *izl_new(const IzlBackend *be, const IzlLocale *loc)
     return ip;
 }
 
+/* Interpreter samt allem Inhalt freigeben: offene Dateien
+ * werden ueber das Backend geschlossen, Objektinhalte,
+ * Variablenwerte, Feldzellen und Ausdruckstexte freigegeben,
+ * dann die Vorraete selbst. Reihenfolge ist gleichgueltig,
+ * weil nichts davon auf etwas anderes zeigt, das hier schon
+ * weg waere. */
 void izl_free(IzlInterp *ip)
 {
     int i, k;
@@ -793,6 +946,18 @@ void izl_free(IzlInterp *ip)
     izl_mfree(ip);
 }
 
+/* Programm laden. Eine einfache Zustandsmaschine: ip->section
+ * sagt, wo wir sind (0 ausserhalb, 1 variables, 2 Objekt,
+ * 3 Funktion), und jedes gelesene Wort wird an die passende
+ * Behandlung gegeben. Ausserhalb darf nur ein Abschnitt
+ * beginnen: Objektart, variables, numbers oder function.
+ * "numbers local;/neutral;" stellt das Zahlenformat des
+ * Programms um. Beim ersten Fehler bricht das Laden ab
+ * (ip->haserr), die Meldung nennt die Zeile.
+ * Am Ende wird geprueft, ob alle Abschnitte geschlossen sind
+ * und jede aufgerufene Funktion auch definiert wurde -
+ * Vorwaertsverweise sind damit erlaubt, Tippfehler fallen
+ * trotzdem auf. */
 int izl_load(IzlInterp *ip, const char *src, const char *name)
 {
     char w[IZL_MAX_NAME + 1];
@@ -873,6 +1038,10 @@ int izl_load(IzlInterp *ip, const char *src, const char *name)
 /*  Ausfuehren                                                           */
 /* ===================================================================== */
 
+/* Objektverweis einer Anweisung in eine Instanznummer
+ * aufloesen, bei jedem Ausfuehren neu: invoker ist das
+ * gerade ausloesende Objekt, ein Indexausdruck wird jetzt
+ * ausgewertet und gegen die Feldgroesse geprueft. */
 static int resolve_obj(IzlInterp *ip, int sym, int idx, int *obj)
 {
     if (sym == REF_INVOKER) {
@@ -904,6 +1073,11 @@ static int resolve_obj(IzlInterp *ip, int sym, int idx, int *obj)
     return 1;
 }
 
+/* Ausdruck auswerten und Fehler in eine Meldung verwandeln.
+ * Anweisungen arbeiten damit einfacher: Entweder steht ein
+ * brauchbarer Wert in v, oder die Meldung ist schon raus und
+ * die Funktion bricht ab. Die Fehlertexte stehen in beiden
+ * Sprachen in der Reihenfolge der IZL_E_...-Nummern. */
 static int eval_ok(IzlInterp *ip, int node, IzlValue *v)
 {
     static const char *en[] = { "", "gen err", "divide by zero", "wrong type", "bad arg count",
@@ -922,6 +1096,8 @@ static int eval_ok(IzlInterp *ip, int node, IzlValue *v)
     return 1;
 }
 
+/* Wie eval_ok, aber das Ergebnis muss eine Zahl sein
+ * (eval_str unten: als Text in einen Puffer). */
 static int eval_num(IzlInterp *ip, int node, double *d)
 {
     IzlValue v;
@@ -944,6 +1120,11 @@ static int eval_str(IzlInterp *ip, int node, char *buf, int max)
 }
 
 /* Wert in Variable/Feldzelle schreiben, mit Umwandlung in den Typ */
+/* Wert in das Ziel einer Anweisung schreiben. Der Typ der
+ * Variablen (vtype, vom Anfangswert) entscheidet ueber die
+ * Umwandlung: Zahl in Textvariable wird Text, Text in
+ * Zahlenvariable muss eine Zahl sein, sonst Meldung.
+ * Bytefeld-Zellen nehmen nur das untere Byte. */
 static int store(IzlInterp *ip, Stmt *st, IzlValue *v)
 {
     Sym *s;
@@ -993,6 +1174,8 @@ static int store(IzlInterp *ip, Stmt *st, IzlValue *v)
     return 1;
 }
 
+/* Dem Backend sagen, dass sich der Inhalt eines Objekts
+ * geaendert hat und es neu gezeichnet werden soll. */
 static void obj_update(IzlInterp *ip, int obj)
 {
     if (ip->be.update) ip->be.update(ip->be.user, ip, obj);
@@ -1128,6 +1311,15 @@ static void text_to_dos(char *buf, long n)
             buf[i] = (char)geos2dos[(unsigned char)buf[i] - 128];
 }
 
+/* get aus einer Datei. Drei Zielarten:
+ * - ganzes Bytefeld: Block roh lesen, Anzahl aus der
+ *   Anweisung oder Feldgroesse;
+ * - Textvariable: mit Anzahl genau so viele Bytes, ohne
+ *   Anzahl eine Zeile mit Umbruch (ausfuehrlich unten);
+ * - Zahlenvariable: 4 Bytes als WWFixed (Bruchteil zuerst),
+ *   weniger Bytes als reine Ganzzahl - so schrieb IZL 2.0
+ *   Zahlen in Dateien.
+ * bytesread meldet immer die wirklich gelesenen Bytes. */
 static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
 {
     /* Ziel kann eine interne Variable sein (st->sym = -1, BV_... in
@@ -1222,6 +1414,11 @@ static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
     }
 }
 
+/* put in eine Datei, Gegenstueck zu file_get: ganzes
+ * Bytefeld roh, Text mit Zeichensatz-Umsetzung und
+ * CR+LF-Umbruch (ausfuehrlich unten), Zahl als WWFixed
+ * oder mit weniger Bytes als Ganzzahl. Eine Anzahl in der
+ * Anweisung begrenzt, wie viel wirklich geschrieben wird. */
 static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
 {
     IzlValue v;
@@ -1299,6 +1496,16 @@ static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
 
 static int run_function(IzlInterp *ip, int fsym);
 
+/* Anweisungen ab pc ausfuehren, bis ein ST_RETURN (Funktions-
+ * ende) oder ein Fehler kommt; Rueckgabe 1 = normal zu Ende.
+ * pc ist die laufende Anweisungsnummer; Spruenge setzen ihn
+ * auf das vorbereitete Ziel, sonst geht es eine weiter.
+ * ip->steps ist ein Budget je Ereignis gegen Endlosschleifen:
+ * Jede Anweisung kostet einen Schritt, bei 0 ist Schluss mit
+ * Meldung statt Haenger. Die Zeilennummer wird vor jeder
+ * Anweisung gesetzt, damit Meldungen stimmen; im Trace-Modus
+ * wird jede Anweisung mit Zeile und Art gemeldet (die Namen
+ * stehen in der Reihenfolge der ST_...-Nummern). */
 static int exec(IzlInterp *ip, int pc)
 {
     while (!ip->stopped) {
@@ -1324,6 +1531,9 @@ static int exec(IzlInterp *ip, int pc)
         switch (st->kind) {
         case ST_NOP: case ST_ENDIF: break;
         case ST_RETURN: return 1;
+        /* Zuweisung: Ausdruck auswerten und ins Ziel schreiben.
+         * Ohne Ziel ist es die eval-Anweisung, die nur wegen
+         * ihrer Wirkung (z. B. EVAL mit Seiteneffekt) laeuft. */
         case ST_ASSIGN: {
             IzlValue v;
             memset(&v, 0, sizeof v);
@@ -1334,6 +1544,10 @@ static int exec(IzlInterp *ip, int pc)
             izl_value_free(&v);
             break;
         }
+        /* Bedingung: 0 ist falsch und springt ans vorbereitete
+         * Ziel (else, hinter end_if oder hinter die Schleife),
+         * alles andere laeuft einfach in den Block hinein.
+         * else und end_while sind reine Spruenge. */
         case ST_IF: case ST_WHILE: {
             double d;
             if (!eval_num(ip, st->e1, &d)) return 0;
@@ -1345,6 +1559,13 @@ static int exec(IzlInterp *ip, int pc)
         case ST_CALL:
             if (!run_function(ip, st->sym)) return 0;
             break;
+        /* get aus einem Objekt (Datei ist oben schon erledigt):
+         * Den aktuellen Inhalt holt das Backend (readobj), weil
+         * der Benutzer ihn geaendert haben kann; sonst gilt der
+         * gespeicherte Inhalt. Bei filesel wird danach curdir
+         * aufgefrischt. Dann wird je nach Zielart umgewandelt:
+         * Bytefeld roh, Zahlenziel als Zahl gelesen (leer = 0,
+         * sonst Meldung), Textziel als Text. */
         case ST_GET: {
             IzlObject *o;
             if (!resolve_obj(ip, st->e3, st->jump, &obj)) return 0;
@@ -1390,6 +1611,13 @@ static int exec(IzlInterp *ip, int pc)
             }
             break;
         }
+        /* put/append in ein Objekt (Datei oben erledigt).
+         * Zwei Wege: have_text sammelt alles, was als Text ins
+         * Objekt geht (append immer, put mit Anzahl, Bytefeld);
+         * der andere Weg schreibt den Wert selbst, bei value
+         * als Zahl. append haengt den neuen Text an den alten
+         * Inhalt an, put ersetzt ihn. Danach obj_update, damit
+         * die Oberflaeche neu zeichnet. */
         case ST_PUT: case ST_APPEND: {
             IzlObject *o;
             IzlValue v;
@@ -1467,11 +1695,18 @@ static int exec(IzlInterp *ip, int pc)
             obj_update(ip, obj);
             break;
         }
+        /* Sichtbarkeit umschalten und dem Backend melden;
+         * versteckte Objekte loesen auch keinen Timer aus
+         * (izl_timer_fired). */
         case ST_HIDE: case ST_SHOW:
             if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
             ip->objs[obj].visible = st->kind == ST_SHOW;
             if (ip->be.visible) ip->be.visible(ip->be.user, ip, obj, st->kind == ST_SHOW);
             break;
+        /* set auf einem graphic-Objekt: Stiftposition, Farben
+         * oder Stiftbreite (sub-Nummern aus func_statement).
+         * Die Werte bleiben im Objekt stehen und gelten fuer
+         * die folgenden draw/fill-Anweisungen. */
         case ST_SET: {
             IzlObject *o;
             IzlValue v;
@@ -1506,6 +1741,11 @@ static int exec(IzlInterp *ip, int pc)
             }
             break;
         }
+        /* Form zeichnen oder fuellen, ab der Stiftposition.
+         * Nur eine Linie bewegt den Stift ans Linienende
+         * weiter, damit man Streckenzuege aus einzelnen Linien
+         * bauen kann; Rechteck und Ellipse lassen ihn stehen.
+         * Das Zeichnen selbst macht das Backend. */
         case ST_DRAW: case ST_FILL: {
             IzlObject *o;
             double w, h;
@@ -1520,6 +1760,9 @@ static int exec(IzlInterp *ip, int pc)
             if (st->sub == 0) { o->penx += iw; o->peny += ih; }
             break;
         }
+        /* Objekt an eine neue Position setzen; IZL_F_POS sagt
+         * der Oberflaeche, dass die Lage ausdruecklich gemeint
+         * ist und nicht automatisch angeordnet werden soll. */
         case ST_MOVE: {
             double x, y;
             if (!resolve_obj(ip, st->sym, st->idx, &obj)) return 0;
@@ -1529,6 +1772,9 @@ static int exec(IzlInterp *ip, int pc)
             if (ip->be.moveobj) ip->be.moveobj(ip->be.user, ip, obj);
             break;
         }
+        /* Timer auf ein Objekt setzen: Nach der Zeit loest das
+         * Backend die Funktion des Objekts aus, als waere es
+         * angeklickt worden. Nur anklickbare Arten duerfen das. */
         case ST_TIMER: {
             double t;
             int ty;
@@ -1542,6 +1788,10 @@ static int exec(IzlInterp *ip, int pc)
             if (ip->be.timer) ip->be.timer(ip->be.user, ip, obj, (long)t);
             break;
         }
+        /* Klang abspielen: sub != 0 ist ein eingebauter Klang
+         * (Nummer in soundnames), sonst ist der Ausdruck ein
+         * Dateiname - oder doch ein Klangname als Text, das
+         * entscheidet der zweite Parameter ans Backend. */
         case ST_PLAY:
             if (st->sub) { if (ip->be.play) ip->be.play(ip->be.user, soundnames[st->sub - 1], 1); }
             else {
@@ -1550,6 +1800,10 @@ static int exec(IzlInterp *ip, int pc)
                 if (ip->be.play) ip->be.play(ip->be.user, f, kw_index(soundnames, f) >= 0);
             }
             break;
+        /* Datei oeffnen: Eine noch offene Datei desselben
+         * Objekts wird vorher geschlossen. errorcode bekommt
+         * den Fehler des Backends (0 = gut); schlaegt das
+         * Oeffnen fehl, bricht die Funktion mit Meldung ab. */
         case ST_OPEN: {
             char *f = ip->scratch1;
             int err = 0;
@@ -1576,6 +1830,9 @@ static int exec(IzlInterp *ip, int pc)
             o->fh = 0;
             break;
         }
+        /* Dateiposition setzen: sub sagt, ab wo (Anfang, hier,
+         * Ende). Bei seek_end ist der Wert der Abstand vom
+         * Ende und wird darum negiert uebergeben. */
         case ST_SEEK: {
             IzlObject *o;
             double d;
@@ -1587,6 +1844,10 @@ static int exec(IzlInterp *ip, int pc)
             ip->errorcode = ip->be.fseek_(ip->be.user, o->fh, (long)d, st->sub);
             break;
         }
+        /* Datei kopieren/umbenennen/loeschen und Verzeichnis
+         * wechseln: alles Backend-Arbeit, der Kern meldet nur
+         * das Ergebnis in errorcode zurueck, statt abzubrechen -
+         * Programme duerfen Fehler hier selbst behandeln. */
         case ST_COPY: case ST_RENAME: {
             char *a = ip->scratch1, *b = ip->scratch2;
             if (!eval_str(ip, st->e1, a, 260) || !eval_str(ip, st->e2, b, 260)) return 0;
@@ -1612,6 +1873,10 @@ static int exec(IzlInterp *ip, int pc)
     return 0;
 }
 
+/* Eine Funktion ausfuehren, mit Tiefenbegrenzung gegen
+ * endlose Rekursion: Mehr als IZL_MAX_CALLDEPTH verschachtelte
+ * call geben eine Meldung statt eines Absturzes. Die Tiefe
+ * wird auch bei Fehlern wieder heruntergezaehlt. */
 static int run_function(IzlInterp *ip, int fsym)
 {
     int r;
@@ -1633,6 +1898,10 @@ static int run_function(IzlInterp *ip, int fsym)
 /*  Oeffentliche Schnittstelle                                           */
 /* ===================================================================== */
 
+/* Programm starten: Gibt es eine Funktion "startup", laeuft
+ * sie einmal ohne ausloesendes Objekt. Schrittbudget und
+ * Fehlerzustand werden frisch gesetzt, damit ein Neustart
+ * nach einem Fehler wieder geht. */
 int izl_start(IzlInterp *ip)
 {
     int fs = izl_sym_find_kind(ip, "startup", S_FUNC);
@@ -1648,6 +1917,13 @@ int izl_start(IzlInterp *ip)
     return 0;
 }
 
+/* Ereignis eines Objekts ausfuehren (Klick, Menue, Timer):
+ * Funktion ist die mit invokes gesetzte oder sonst die
+ * gleichnamige Funktion. invoker wird fuer die Dauer gesetzt
+ * und danach wiederhergestellt, damit verschachtelte Aufrufe
+ * (call in einer Ereignisfunktion) den Ausloeser nicht
+ * verlieren. Gibt es keine Funktion, ist das eine Meldung,
+ * kein stilles Nichts. */
 int izl_invoke(IzlInterp *ip, int obj)
 {
     IzlObject *o;
@@ -1686,6 +1962,10 @@ IzlObject *izl_obj(IzlInterp *ip, int obj) { return (obj >= 0 && obj < ip->nobjs
 int izl_has_error(IzlInterp *ip) { return ip->haserr; }
 const char *izl_last_error(IzlInterp *ip) { return ip->lasterr; }
 
+/* Anzeigename eines Objekts, bei Feldern mit Index wie
+ * "knopf[3]". Achtung: Der Puffer ist statisch, der naechste
+ * Aufruf ueberschreibt das Ergebnis - wer es laenger braucht,
+ * muss es kopieren. */
 const char *izl_obj_name(IzlInterp *ip, int obj)
 {
     static char buf[IZL_MAX_NAME + 16];
@@ -1704,6 +1984,8 @@ const char *izl_obj_name(IzlInterp *ip, int obj)
     return buf;
 }
 
+/* Objekt ueber Name und Index finden, fuer die Oberflaeche.
+ * Bei doppelten Namen gewinnt das zuerst definierte. */
 int izl_find_obj(IzlInterp *ip, const char *name, int index)
 {
     int s = izl_sym_find_kind(ip, name, S_OBJ);
@@ -1726,6 +2008,10 @@ void izl_obj_text(IzlInterp *ip, int obj, char *buf, int max)
     } else izl_tostr(ip, &o->content, buf, max);
 }
 
+/* Variablenwert als Text fuer Tests und Fehlersuche: Text in
+ * Anfuehrungszeichen, Felder in geschweiften Klammern mit
+ * Semikolon dazwischen. Interne Variablen werden oben
+ * gesondert behandelt, weil sie kein Symbol haben. */
 const char *izl_var_dump(IzlInterp *ip, const char *name, char *buf, int max)
 {
     int s = izl_sym_find(ip, name);
