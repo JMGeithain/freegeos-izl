@@ -1,0 +1,56 @@
+# BYTEFELD.IZL - Bytefelder auch in .IZT (Bernds Fund zu 3.5)
+# Bytefelder sind in IZL-2-Token-Dateien erlaubt; 3.5 lehnte sie
+# beim Speichern als .IZT ab. Dieser Test benutzt die Demo-Schleife
+# (get in ein Bytefeld, append mit bytesread) und muss auch als
+# .IZT geschrieben und wieder geladen laufen.
+variables;
+  rawbuf[50] = $0;
+  kopie[8] = $13, 10, 65, 66, 67, 0, 0, 0;
+  summe = 0;
+  n = 0;
+  i = 0;
+end;
+
+frame haupt;
+  vertical;
+  box;
+  center_h;
+end;
+label titel, haupt;
+  display "Bytefeld-Test";
+end;
+text zeilen, haupt;
+  char_size 40, 6;
+  display "";
+end;
+button start, haupt;
+  display "Start";
+end;
+file f;
+end;
+
+function startup;
+  open f, "daten.txt";
+  put f, "Gráe aus dem Bytefeld\n";
+  put f, "Zweite Zeile\n";
+  close f;
+end;
+
+function start;
+  put zeilen, "";
+  open f, "daten.txt";
+  bytesread = 50;
+  while bytesread > 0;
+    get f, rawbuf, 50;
+    append zeilen, rawbuf, bytesread;
+  end_while;
+  close f;
+  summe = 0;
+  i = 0;
+  while i < 8;
+    summe = summe + kopie[i];
+    i = i + 1;
+  end_while;
+  kopie[3] = 68;
+  n = kopie[3];
+end;

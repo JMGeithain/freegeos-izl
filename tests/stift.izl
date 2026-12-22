@@ -1,0 +1,72 @@
+# STIFT.IZL - Strichstaerke (pen_width) pruefen
+# Dieses kleine Programm ist der Regressionstest zu dem Fehler, den
+# Bernd (Muetze) am 18.12.2026 an der IZL-Demo gefunden hat: Das
+# Logo muss dick violett stehen, kam in IZL 3 aber haarfein heraus,
+# weil die eingestellte Strichstaerke beim Zeichnen verloren ging.
+# Hier muessen Linien, Rechteck und Ellipse sichtbar verschieden
+# dick sein: 1, 4 und 12 Pixel. Aeltere Linien duerfen sich nicht
+# veraendern, wenn pen_width spaeter umgestellt wird, und auch
+# nach "Neu zeichnen" und nach Maximieren muss alles gleich bleiben.
+# Die letzte schwarze Linie prueft pen_width 0: Sie muss 1 Pixel
+# dick werden, nicht unsichtbar.
+frame haupt;
+vertical;
+box;
+center_h;
+end;
+label titel, haupt;
+display "Strichst„rke 1 / 4 / 12";
+end;
+graphic g, haupt;
+pixel_size 220, 170;
+end;
+button malen, haupt;
+display "Neu zeichnen";
+end;
+
+# malen zeichnet das ganze Bild. Es laeuft beim Start und bei
+# jedem Klick auf "Neu zeichnen"; das Ergebnis muss jedes Mal
+# genau gleich aussehen.
+function malen;
+# Erst die Flaeche weiss uebermalen, damit alte Striche weg sind.
+set g, fill_color, "white";
+set g, pen, 0, 0;
+fill g, rectangle, 220, 170;
+# Drei violette Linien, nur die Strichstaerke aendert sich:
+# 1, dann 4, dann 12 Pixel. Die erste Linie muss duenn bleiben,
+# auch wenn danach dick gezeichnet wird.
+set g, pen_color, "violet";
+set g, pen_width, 1;
+set g, pen, 15, 15;
+draw g, line, 120, 0;
+set g, pen_width, 4;
+set g, pen, 15, 35;
+draw g, line, 120, 0;
+set g, pen_width, 12;
+set g, pen, 15, 60;
+draw g, line, 120, 0;
+# Rechteck-Umriss in Rot mit 4 Pixeln: pen_width gilt auch fuer
+# Rechtecke, nicht nur fuer Linien.
+set g, pen_color, "red";
+set g, pen_width, 4;
+set g, pen, 15, 85;
+draw g, rectangle, 70, 45;
+# Ellipsen-Umriss in Blau mit 12 Pixeln: auch hier muss die
+# Strichstaerke ankommen.
+set g, pen_color, "blue";
+set g, pen_width, 12;
+set g, pen, 115, 85;
+draw g, ellipse, 80, 45;
+# pen_width 0 darf nichts unsichtbar machen: Diese schwarze
+# Linie muss haarfein mit 1 Pixel erscheinen.
+set g, pen_width, 0;
+set g, pen_color, "black";
+set g, pen, 15, 155;
+draw g, line, 60, 0;
+end;
+
+# Beim Programmstart gleich einmal malen, damit man sofort
+# sieht, ob die Strichstaerken stimmen.
+function startup;
+call malen;
+end;

@@ -1,0 +1,66 @@
+# LESEN.IZL - Zeilenumbrueche beim zeilenweisen Lesen pruefen
+# Regressionstest zu Bernds Fund vom 22.12.2026: Ein Programm, das
+# eine Textdatei zeile fuer Zeile liest (get ohne Anzahl) und jede
+# Zeile mit append an ein Textobjekt haengt, bekam alle Zeilen ohne
+# Umbruch aneinandergeklebt. Jetzt liefert get die Zeile mit ihrem
+# Umbruch (ein CR am Ende), egal ob die Datei CR+LF, nur LF oder
+# nur CR benutzt. Die letzte Zeile ohne Umbruch bleibt ohne.
+variables;
+zeile = "";
+n = 0;
+end;
+
+frame haupt;
+vertical;
+box;
+center_h;
+end;
+label titel, haupt;
+display "Textdatei zeilenweise";
+end;
+text ausgabe, haupt;
+char_size 44, 8;
+display "";
+end;
+button lesen, haupt;
+display "TEXT.TXT lesen";
+end;
+
+file f;
+end;
+
+# Beim Start eine kleine Textdatei mit allen Umbruchformen
+# schreiben: CR+LF, nur LF, leere Zeile, nur CR und eine letzte
+# Zeile ganz ohne Umbruch.
+function startup;
+open f, "text.txt";
+put f, "Erste Zeile (CR+LF)";
+put f, 13, 1;
+put f, 10, 1;
+put f, "Zweite Zeile (nur LF)";
+put f, 10, 1;
+put f, 13, 1;
+put f, 10, 1;
+put f, "Vierte Zeile (nur CR)";
+put f, 13, 1;
+put f, "Gráe mit Umlauten";
+put f, 13, 1;
+put f, 10, 1;
+put f, "Letzte Zeile ohne Umbruch";
+close f;
+end;
+
+# Zeile fuer Zeile lesen und anhaengen: Jede Zeile muss einzeln
+# stehen, die leere Zeile als Leerzeile.
+function lesen;
+open f, "text.txt";
+put ausgabe, "";
+n = 0;
+get f, zeile;
+while bytesread > 0;
+  append ausgabe, zeile;
+  n = n + 1;
+  get f, zeile;
+end_while;
+close f;
+end;

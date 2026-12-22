@@ -1,0 +1,57 @@
+# DOSTXT.IZL - Standard-DOS-Textformat (CP850, CR+LF)
+# TXT-Dateien benutzen das DOS-Textformat von damals, beim Lesen
+# wie beim Schreiben. startup schreibt quelle.txt per put (die
+# Umbrueche muessen als CR+LF in der Datei landen, Umlaute als
+# CP850), kopieren liest zeilenweise und schreibt kopie.txt -
+# beide Dateien muessen bytegleich sein (Pruefung in run_tests.sh).
+variables;
+  zeile = "";
+  n = 0;
+end;
+
+frame haupt;
+  vertical;
+  box;
+  center_h;
+end;
+label titel, haupt;
+  display "DOS-Text-Test";
+end;
+text ausgabe, haupt;
+  char_size 40, 6;
+  display "";
+end;
+button kopieren, haupt;
+  display "Kopieren";
+end;
+file f;
+end;
+file g;
+end;
+
+function startup;
+  delete "quelle.txt";
+  open f, "quelle.txt";
+  put f, "Gráe aus DOS\n";
+  put f, "Zweite Zeile „” Ž™š á\n";
+  put f, "\n";
+  put f, "Letzte Zeile ohne Umbruch";
+  close f;
+end;
+
+function kopieren;
+  delete "kopie.txt";
+  open f, "quelle.txt";
+  open g, "kopie.txt";
+  put ausgabe, "";
+  n = 0;
+  get f, zeile;
+  while bytesread > 0;
+    put g, zeile;
+    append ausgabe, zeile;
+    n = n + 1;
+    get f, zeile;
+  end_while;
+  close f;
+  close g;
+end;
