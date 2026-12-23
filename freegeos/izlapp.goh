@@ -96,7 +96,10 @@
 
 @start Interface;
 
+/* GA_KBD_SEARCH_PATH: GEOS sucht Tastenkuerzel (GI_kbdAccelerator) nur in
+ * Zweigen, die so gekennzeichnet sind - vom Fenster bis zum Menuepunkt. */
 @object GenPrimaryClass IzlPrimary = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlNewDialog,
               @IzlLogDialog, @IzlAboutDialog;
     /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt */
@@ -105,6 +108,7 @@
 }
 
 @object GenInteractionClass IzlFileMenu = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @IzlNewTrigger, @IzlOpenTrigger, @IzlSaveIztTrigger, @IzlRestartTrigger, @IzlStopTrigger,
               @IzlToolsGroup, @IzlInfoTrigger;
     GII_visibility = GIV_POPUP;
@@ -122,6 +126,7 @@
     GI_visMoniker = 'N', "Neues Programm";
 @endif
     GI_kbdAccelerator = control 'n';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GTI_destination = @IzlNewDialog;
     GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
     HINT_TRIGGER_BRINGS_UP_WINDOW;
@@ -134,6 +139,7 @@
     GI_visMoniker = 'f', "Programm \232ffnen";
 @endif
     GI_kbdAccelerator = control 'o';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GTI_destination = @IzlOpenDialog;
     GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
     HINT_TRIGGER_BRINGS_UP_WINDOW;
@@ -159,6 +165,7 @@
     GI_visMoniker = 'N', "Neu starten";
 @endif
     GI_kbdAccelerator = control 'r';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GTI_destination = process;
     GTI_actionMsg = MSG_IZL_RESTART;
 }
