@@ -38,6 +38,14 @@
  *              Klassen
  ***********************************************************************/
 
+/* Lesehilfe: Diese Datei ist die ganze GEOS-Oberflaeche von IZL.
+ * Oben stehen die Ressourcen (Fenster, Menues, Dialoge und die
+ * Vorlagen fuer Programmobjekte), darunter der Zustand, die
+ * Backend-Funktionen, die der Kern in core/ ueber Funktionszeiger
+ * aufruft (BeCreate, BeUpdate, Dateien, Timer, Klang), dann
+ * Laden/Entladen eines Programms und zuletzt die Methoden, die
+ * Menuepunkte und Nachrichten beantworten. Der Kern selbst kennt
+ * kein GEOS; alles Sichtbare entsteht hier. */
 @class IzlProcessClass, GenProcessClass;
     @message void MSG_IZL_INVOKE(word obj = cx);
     @message void MSG_IZL_OPEN_SELECTED();
@@ -502,6 +510,15 @@ typedef struct {
     long    timer;      /* verbleibende Ticks, 0 = aus */
 } UiObj;
 
+/* Zu jedem Kern-Objekt gibt es einen UiObj-Eintrag: das GEOS-
+ * Objekt (ui, 0 bei file-Objekten ohne Anzeige), bei graphic-
+ * Objekten die Liste der Zeichenbefehle (ops) zum Neuzeichnen,
+ * dirty als Neuzeichnen-Wunsch und den Timer-Rest. g_obj hat
+ * IZL_MAX_OBJS Eintraege und wird einmal angelegt; g_block ist
+ * der duplizierte Ressourcenblock des geladenen Programms mit
+ * g_root (Inhalt) und g_menu (seine Menuepunkte). g_disk/g_path/
+ * g_file merken das geladene Programm fuer Neustart und
+ * .IZT-Speichern, g_trace den Meldungs-Schalter. */
 static IzlInterp  *g_ip = 0;
 static UiObj      *g_obj = 0;
 static MemHandle   g_block = 0;
@@ -515,6 +532,11 @@ static char        g_path[PATH_BUFFER_SIZE];
 static char        g_file[FILE_LONGNAME_BUFFER_SIZE];
 
 #ifdef IZL_EN
+/* Alle sichtbaren Texte der Oberflaeche stehen hier zweimal,
+ * englisch (IZL_EN) und deutsch; LOCALE waehlt zugleich die
+ * Sprache des Kerns, damit Meldungen und Oberflaeche dieselbe
+ * Sprache sprechen. Die \232/\212-Schreibweise sind die
+ * GEOS-Zeichensatz-Bytes fuer ue/ae in den deutschen Texten. */
 #define LOCALE (&izl_locale_en)
 #define T_NOFUNC  "WAV files cannot be played here: "
 #define T_SERIAL  "Serial ports are not supported yet."
@@ -600,12 +622,20 @@ void IzlDbg(const char *t)
 #define Dbg(t)
 #endif
 
+/* IzlDbg schreibt nur in der Testfassung (IZL_DEBUG) ein
+ * Protokoll nach DOCUMENT\IZLDBG.TXT; in der normalen Fassung
+ * ist Dbg(t) leer und kostet nichts. FilePushDir/FilePopDir,
+ * damit das Protokoll den aktuellen Ordner des Programms nicht
+ * verstellt. */
 static void LogAppend(const char *text)
 {
     @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR(text, 0);
     @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR("\r", 0);
 }
 
+/* LogAppend haengt eine Zeile an das Meldungsfenster (Bernds
+ * Punkt 2: Meldungen nur auf Wunsch sehen, darum Fenster statt
+ * Dialog). \r ist das Absatzzeichen des Textobjekts. */
 static void ShowError(const char *text)
 {
     UserStandardDialog((char *)0, (char *)0, (char *)0, (char *)0,
@@ -622,16 +652,27 @@ static void ShowInfo(const char *text)
                         (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
 }
 
+/* ShowError/ShowInfo sind die beiden Standarddialoge: Fehler
+ * mit Fehlerzeichen, Hinweis neutral. Nur fuer Dinge, die der
+ * Benutzer sofort sehen muss; alles andere geht ins
+ * Meldungsfenster. */
 static void AddHint(optr o, word hint, void *data, word size)
 {
     @call o::MSG_META_ADD_VAR_DATA(hint, size, data);
 }
 
+/* AddHint haengt einen Geometrie-Hinweis (Var-Data) an ein
+ * frisch dupliziertes Objekt, bevor es sichtbar wird; die
+ * Oberflaeche liest die Hinweise beim Aufbau des Elternobjekts. */
 static void SetMoniker(optr o, const char *text)
 {
     @call o::MSG_GEN_REPLACE_VIS_MONIKER_TEXT(text, VUM_DELAYED_VIA_UI_QUEUE);
 }
 
+/* SetMoniker ersetzt die Beschriftung eines Objekts.
+ * VUM_DELAYED_VIA_UI_QUEUE: nicht sofort neu zeichnen, sondern
+ * ueber die UI-Warteschlange - das Backend laeuft aus dem Kern
+ * heraus und darf die Anzeige nicht mitten im Lauf umbauen. */
 static void SetValue(optr o, double d)
 {
     if (d > 32767.0) d = 32767.0;
@@ -666,6 +707,10 @@ static void FileSelApply(optr fs, const char *spec)
  *              Backend fuer den Kern
  ***********************************************************************/
 
+/* SetValue setzt ein value-Objekt. Der Kern rechnet in double,
+ * das GEOS-Wertobjekt in WWFixed mit 16 Bit Vorkomma; darum
+ * wird vorher auf den darstellbaren Bereich begrenzt, statt
+ * ueberlaufen zu lassen. */
 static void BeMessage(void *u, int level, const char *text)
 {
     (void)u;
@@ -695,6 +740,9 @@ static void NormalizeBreaks(char *text)
     *w = 0;
 }
 
+/* BeMessage ist der Meldeweg des Kerns: Stufe 2 (Trace) nur bei
+ * eingeschaltetem Schalter, Stufe 1 (Fehler) zusaetzlich als
+ * Dialog, alles andere nur ins Meldungsfenster. */
 static void BeCreate(void *u, IzlInterp *ip, int obj)
 {
     IzlObject *o = izl_obj(ip, obj);
@@ -805,6 +853,12 @@ static void BeCreate(void *u, IzlInterp *ip, int obj)
     if (o->visible) @call n::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 }
 
+/* BeCreate baut zu einem Kern-Objekt das GEOS-Objekt: Vorlage
+ * nach Typ duplizieren, unter den richtigen Eltern haengen
+ * (menu_item ins Programm-Menue, sonst ins Elternobjekt oder
+ * an die Wurzel), Anordnung, Groesse und Inhalt aus den
+ * Modifikationen setzen und erst dann sichtbar machen. file-
+ * Objekte bekommen kein GEOS-Objekt. */
 static void BeUpdate(void *u, IzlInterp *ip, int obj)
 {
     IzlObject *o = izl_obj(ip, obj);
@@ -831,6 +885,9 @@ static void BeUpdate(void *u, IzlInterp *ip, int obj)
     }
 }
 
+/* BeUpdate uebertraegt den aktuellen Inhalt eines Objekts in
+ * die Anzeige (put/append im Programm): Beschriftung, Text,
+ * Zahlenwert oder Dateiauswahl-Maske, je nach Typ. */
 static void BeVisible(void *u, IzlInterp *ip, int obj, int on)
 {
     optr n = g_obj[obj].ui;
@@ -840,6 +897,8 @@ static void BeVisible(void *u, IzlInterp *ip, int obj, int on)
     else @call n::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 }
 
+/* BeVisible ist show/hide des Programms: usable oder nicht,
+ * wieder verzoegert ueber die UI-Warteschlange. */
 static void BeMove(void *u, IzlInterp *ip, int obj)
 {
     /* move obj, x, y; - das Objekt an eine feste Stelle in seinem
@@ -893,6 +952,8 @@ static void BeMove(void *u, IzlInterp *ip, int obj)
                                   VOF_IMAGE_INVALID, VUM_NOW);
 }
 
+/* BeMove setzt ein Objekt an eine feste Stelle (move-Befehl);
+ * Menuepunkte haben keine Stelle und werden uebergangen. */
 static int BeRead(void *u, IzlInterp *ip, int obj, char *buf, int max)
 {
     IzlObject *o = izl_obj(ip, obj);
@@ -936,6 +997,9 @@ static int BeRead(void *u, IzlInterp *ip, int obj, char *buf, int max)
     return 0;
 }
 
+/* BeRead holt den Inhalt eines Objekts fuer get: Text aus dem
+ * Textobjekt, Zahl aus dem Wertobjekt, gewaehlte Datei aus der
+ * Dateiauswahl. Rueckgabe 0 heisst: nichts zu lesen. */
 static void BeDraw(void *u, IzlInterp *ip, int obj, int shape, int filled,
                    int x, int y, int w, int h)
 {
@@ -973,6 +1037,12 @@ static void BeDraw(void *u, IzlInterp *ip, int obj, int shape, int filled,
     g->dirty = 1;
 }
 
+/* BeDraw zeichnet nicht sofort, sondern haengt den Befehl an
+ * die Liste des graphic-Objekts und setzt dirty; gemalt wird
+ * beim Neuzeichnen (MSG_META_EXPOSED) und FlushRedraw. Ist die
+ * Liste voll (MAX_OPS), faellt die aeltere Haelfte weg - ein
+ * Programm, das endlos zeichnet, soll nicht den Speicher
+ * fuellen. Farbe wird auf die 16 GEOS-Farben begrenzt (& 15). */
 static void StartTicker(void)
 {
     if (!g_timerH)
@@ -986,6 +1056,11 @@ static void StopTicker(void)
     if (g_timerH) { TimerStop(g_timerH, g_timerId); g_timerH = 0; }
 }
 
+/* Ein einziger GEOS-Timer fuer alle Programm-Timer: Er tickt
+ * im 1/60-s-Takt an den Prozess (MSG_IZL_TICK), der die
+ * Restzeiten herunterzaehlt. StartTicker startet ihn nur, wenn
+ * er nicht schon laeuft; gestoppt wird er, wenn kein Timer
+ * mehr offen ist. */
 static void BeTimer(void *u, IzlInterp *ip, int obj, long ticks)
 {
     (void)u; (void)ip;
@@ -993,6 +1068,8 @@ static void BeTimer(void *u, IzlInterp *ip, int obj, long ticks)
     StartTicker();
 }
 
+/* BeTimer setzt die Restzeit eines Objekts (mindestens ein
+ * Tick) und sorgt dafuer, dass der Ticker laeuft. */
 static void BePlay(void *u, const char *what, int sys)
 {
     static const char *names[] = { "error", "warning", "notify", "no_input",
@@ -1015,6 +1092,9 @@ static void BePlay(void *u, const char *what, int sys)
 
 /* ---- Dateien ---- */
 
+/* BePlay spielt die sechs Systemklaenge des Originals ueber
+ * UserStandardSound. WAV-Dateien kann diese Fassung nicht;
+ * statt still zu scheitern, steht das im Meldungsfenster. */
 static void *BeFOpen(void *u, const char *name, int *err)
 {
     FileHandle fh;
@@ -1034,6 +1114,12 @@ static void *BeFOpen(void *u, const char *name, int *err)
     return fh ? (void *)(dword)fh : 0;
 }
 
+/* Datei-Backend: Der Kern sieht nur undurchsichtige Zeiger und
+ * Fehlernummern; hier stecken GEOS-Dateihandles darin (als
+ * dword durch den Zeiger gereicht). BeFOpen legt eine fehlende
+ * Datei an, statt zu scheitern (wie das Original), und lehnt
+ * COM1..COM8 ehrlich ab: Serielle Schnittstellen sind noch
+ * nicht unterstuetzt, das steht auch im Meldungsfenster. */
 static void BeFClose(void *u, void *fh)
 {
     (void)u;
@@ -1090,6 +1176,12 @@ static int BeSetDir(void *u, const char *dir, char *out, int max)
     return 0;
 }
 
+/* BeFRead/BeFWrite/BeFSeek sind die direkten GEOS-Entsprechungen;
+ * whence 0/1/2 des Kerns wird auf Start/relativ/Ende abgebildet.
+ * Kopieren, Umbenennen, Loeschen und Ordnerwechsel ebenso;
+ * BeSetDir gibt den neuen aktuellen Ordner zurueck, damit der
+ * Kern curdir pflegen kann. Fehler kommen als Nummer zurueck,
+ * nicht als Dialog - das Programm entscheidet ueber error_code. */
 static double BeNow(void *u)
 {
     TimerDateAndTime t;
@@ -1105,6 +1197,9 @@ static double BeNow(void *u)
  *              Programm laden und entladen
  ***********************************************************************/
 
+/* BeNow liefert die Zeit als Sekunden seit dem 1.1.1900
+ * (Seriennummer des Kerns mal 86400 plus Tageszeit), dieselbe
+ * Zaehlung wie im Host, damit now() ueberall gleich rechnet. */
 static void FlushRedraw(void)
 {
     int i, n;
@@ -1117,6 +1212,9 @@ static void FlushRedraw(void)
         }
 }
 
+/* FlushRedraw malt alle graphic-Objekte mit dirty-Wunsch neu;
+ * gerufen nach einem Programmlauf, damit viele Zeichenbefehle
+ * zu einem Neuzeichnen zusammenfallen statt einzeln zu flackern. */
 static void ShowWelcome(Boolean on)
 {
     if (on) {
@@ -1156,6 +1254,8 @@ static void RemoveStaleChildren(void)
     }
 }
 
+/* ShowWelcome zeigt oder versteckt den Begruessungstext, der
+ * im Fenster steht, solange kein Programm geladen ist. */
 static void UnloadProgram(void)
 {
     int i;
@@ -1300,6 +1400,12 @@ static Boolean ConvertUtf8ToGeos(char *src, word size)
    Meldung gibt statt als Quelltext missverstanden zu werden.
    Die Datei wird in Quelltext zurueckuebersetzt
    (izl_izt_decompile) und laeuft dann ueber den normalen Kern. */
+/* UnloadProgram raeumt ein geladenes Programm vollstaendig ab:
+ * Ticker aus, Interpreter frei, Zeichenlisten frei und
+ * g_obj genullt, dann Wurzel und Menue aus dem Fenster nehmen
+ * und den duplizierten Block freigeben. Erst danach darf ein
+ * neues Programm geladen werden; LoadProgram ruft es immer
+ * zuerst, auch beim Neustart desselben Programms. */
 static Boolean HasIztExtension(const char *file)
 {
     const char *dot = 0;
@@ -1310,6 +1416,9 @@ static Boolean HasIztExtension(const char *file)
            (dot[3] == 'T' || dot[3] == 't') && !dot[4];
 }
 
+/* HasIztExtension prueft nur die Endung; erkannt wird eine
+ * .IZT zusaetzlich am Inhalt (izl_izt_is), damit auch eine
+ * umbenannte Token-Datei laeuft. */
 static void LoadProgram(DiskHandle disk, const char *path, const char *file)
 {
     static IzlBackend be;
@@ -1440,6 +1549,14 @@ static void LoadFullPath(DiskHandle disk, char *full)
  *              Methoden
  ***********************************************************************/
 
+/* LoadProgram ist der eine Ladeweg fuer Oeffnen, Neustart,
+ * Autostart und Doppelklick: altes Programm entladen, Datei
+ * lesen (Grenze 60000 Byte, ehrlich gemeldet statt abgeschnitten),
+ * .IZT in Quelltext zurueckuebersetzen oder Zeichensatz
+ * entscheiden (UTF-8 oder DOS-Codepage, siehe oben), Kern
+ * anlegen und laden, Objekte aufbauen und das Programm starten.
+ * Schlaegt etwas fehl, bleibt der Begruessungstext stehen und
+ * die Meldung sagt, was war. */
 @method IzlProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
 {
     char buf[PATH_BUFFER_SIZE];
@@ -1585,12 +1702,19 @@ static void RunScript(void)
 #endif
 }
 
+/* Beim Oeffnen der Anwendung: Startordner der Dateiauswahl aus
+ * der INI ([IZL] IZL_DIR), eine uebergebene Datendatei
+ * (Doppelklick im GeoManager) oder autostart aus der INI
+ * laden - aber erst, wenn die Anwendung ganz gestartet ist
+ * (MSG_IZL_LOAD_PENDING), sonst haengen die Programmobjekte an
+ * einem noch nicht fertigen Fenster. */
 @method IzlProcessClass, MSG_IZL_LOAD_PENDING
 {
     if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
     RunScript();
 }
 
+/* Das vorgemerkte Programm jetzt wirklich laden (siehe oben). */
 @method IzlProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
 {
     UnloadProgram();
@@ -1598,6 +1722,8 @@ static void RunScript(void)
     return @callsuper();
 }
 
+/* Beim Schliessen: Programm entladen und die einmal angelegte
+ * g_obj-Tabelle freigeben. */
 @method IzlProcessClass, MSG_IZL_INVOKE
 {
     if (!g_ip) return;
@@ -1605,6 +1731,9 @@ static void RunScript(void)
     FlushRedraw();
 }
 
+/* Ein Knopf oder Menuepunkt des Programms wurde ausgeloest:
+ * Der Kern laeuft die zugehoerige Funktion, danach werden die
+ * Zeichenflaechen aufgefrischt. */
 @method IzlProcessClass, MSG_IZL_TICK
 {
     int i, n, any = 0;
@@ -1621,6 +1750,11 @@ static void RunScript(void)
     FlushRedraw();
 }
 
+/* Ein Ticker-Schritt: alle offenen Programm-Timer um eins
+ * herunterzaehlen und abgelaufene dem Kern melden. Laeuft der
+ * Kern dabei (Timer-Funktion), kann er neue Timer setzen;
+ * darum wird erst nach dem Durchlauf geprueft, ob noch einer
+ * offen ist, sonst stoppt der Ticker. */
 @method IzlProcessClass, MSG_IZL_OPEN_SELECTED
 {
     char full[PATH_BUFFER_SIZE + FILE_LONGNAME_BUFFER_SIZE];
@@ -1751,11 +1885,17 @@ static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
     ShowInfo(msg);
 }
 
+/* Dateiauswahl: Nur eine echte Datei (kein Ordner) wird
+ * geladen; OPEN_SELECTED ist der OK-Knopf, OPEN_NOTIFY der
+ * Doppelklick in der Liste. Beide enden in LoadProgram. */
 @method IzlProcessClass, MSG_IZL_RESTART
 {
     if (g_file[0]) LoadProgram(g_disk, g_path, g_file);
 }
 
+/* Neustart laedt dieselbe Datei frisch (Aenderungen aus dem
+ * Editor werden so uebernommen), Stopp entlaedt das Programm
+ * und zeigt wieder den Begruessungstext. */
 @method IzlProcessClass, MSG_IZL_STOP
 {
     UnloadProgram();
@@ -1777,6 +1917,9 @@ static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
 }
 
 /* Zeichenflaechen neu zeichnen */
+/* Trace-Schalter und Meldungsfenster: Der Schalter wirkt sofort
+ * auf den laufenden Kern und oeffnet das Fenster, damit man
+ * die Meldungen auch sieht; Loeschen leert nur den Text. */
 @method IzlProcessClass, MSG_META_EXPOSED
 {
     GStateHandle gs;
@@ -1832,6 +1975,10 @@ static Boolean OpenInEditor(DiskHandle disk, const char *path, const char *file)
 
 /* ---- Dateiauswahl in IZL-Programmen ---- */
 
+/* Neuzeichnen der Zeichenflaechen: Die gespeicherten
+ * Zeichenbefehle jedes graphic-Objekts werden in Reihenfolge
+ * wieder ausgegeben, jeder mit seiner eigenen Farbe und
+ * Strichstaerke. Darum muss BeDraw sie mitspeichern. */
 @method IzlFileSelClass, MSG_IZLFS_SET_INDEX
 {
     pself->IFSI_index = idx;

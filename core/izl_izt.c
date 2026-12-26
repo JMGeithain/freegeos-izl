@@ -49,6 +49,14 @@
 /*  Kleine Hilfen: Zahlen aus der Datei, wachsender Textpuffer           */
 /* ===================================================================== */
 
+/* Lesehilfe: Die erste Haelfte liest eine .IZT (Kopf und Listen
+ * pruefen, dann Variablen, Objekte und Funktionen als Quelltext
+ * ausgeben), die zweite schreibt eine (Chunks sammeln, Saetze
+ * und Listen erzeugen). Gemeinsam sind die kleinen Hilfen hier:
+ * Wort lesen/schreiben (little-endian wie in der Datei),
+ * GEOS-Float umrechnen und der wachsende Textpuffer Buf, in den
+ * beide Richtungen schreiben. Fehler gehen immer als Text in
+ * err zurueck, nie als Absturz. */
 static unsigned rd16(const unsigned char *d, long o)
 {
     return (unsigned)d[o] | ((unsigned)d[o + 1] << 8);
@@ -103,6 +111,10 @@ static void geos_float_put(unsigned char *b, double v)
 /* Wachsender Puffer fuer den zurueckuebersetzten Quelltext und fuer
  * die zu schreibende Datei. Unter GEOS bleibt er unter 64 KB, weil
  * LoadProgram Dateien ohnehin auf 60000 Byte begrenzt. */
+/* rd16/wr16 sind die einzigen Stellen, die die Bytefolge der
+ * Datei kennen; rd16s liest vorzeichenbehaftet (Objekt-Eltern
+ * und invokes koennen -1/-2 sein). Alle Positionen sind long,
+ * damit auch eine grosse Datei auf 16-Bit-int nicht ueberlaeuft. */
 typedef struct { char *buf; long len, cap; int fail; } Buf;
 
 static void buf_put(Buf *b, const char *s, long n)
@@ -147,6 +159,11 @@ static void buf_quoted(Buf *b, const char *s)
 /*  Gelesene .IZT: Tabellen                                             */
 /* ===================================================================== */
 
+/* Buf waechst durch Verdoppeln; fail merkt sich einen
+ * Speicherfehler, danach tun alle buf_*-Aufrufe nichts mehr und
+ * der Aufrufer prueft einmal am Ende statt nach jedem Zeichen.
+ * buf_num schreibt sprachneutral mit Punkt, weil der erzeugte
+ * Quelltext vom Kern gelesen wird, nicht vom Benutzer. */
 #define IZT_MAX_FUNCS 256
 #define IZT_MAX_SYMS  512
 #define IZT_MAX_OBJS  512
@@ -172,6 +189,11 @@ typedef struct {
     char *err; int errmax;
 } Izt;
 
+/* Obergrenzen fuer die Listen: Sie fangen eine falsche
+ * Startposition oder eine kaputte Datei ab, bevor Speicher
+ * angefordert wird. 256 Funktionen, 512 Symbole und Objekte
+ * liegen weit ueber den Vorlagen; woher die Zahlen stammen,
+ * ist nicht vermerkt, sie sind Schutz, keine Formatgrenze. */
 static int izt_fail(Izt *z, const char *de, const char *en)
 {
     if (z->err && z->errmax > 0)
@@ -379,6 +401,12 @@ int izl_izt_is(const unsigned char *d, long len)
  * 0x80+Symbolnummer stehen (ausserhalb von Zeichenketten). Das
  * Anfuehrungszeichen in einer Zeichenkette steht als 0xFD darin
  * (in POKRSLOT bewiesen). Alles andere ist schon Quelltext. */
+/* Die Tabellen der gelesenen Datei: Funktionen mit erstem und
+ * letztem Satz, Symbole mit Typ, Zahlenwert und Chunk, Objekte
+ * mit Anzahl, Typ, Eltern, invokes und hidden. Namen stehen
+ * schon umgeschrieben darin (read_name), damit der erzeugte
+ * Quelltext gueltige Namen hat. Izt buendelt Datei, Tabellen
+ * und Fehlerziel; german waehlt die Meldungssprache. */
 static int izt_expr(Izt *z, Buf *b, unsigned handle)
 {
     long size, i;
@@ -413,6 +441,11 @@ static int izt_expr(Izt *z, Buf *b, unsigned handle)
 }
 
 /* Objektverweis "name" oder "name[indexausdruck]" */
+/* izt_expr uebersetzt einen Ausdrucks-Chunk Zeichen fuer
+ * Zeichen zurueck: Namensbytes werden wieder Namen, in
+ * Zeichenketten werden Anfuehrungszeichen, Rueckstrich und
+ * Umbruch zu Escapes. Ein Namensbyte ausserhalb der
+ * Symbolliste ist ein Dateifehler mit Meldung. */
 static int izt_objref(Izt *z, Buf *b, int obj, unsigned idxhandle)
 {
     /* Negativ heisst im Original vermutlich "invoker" (das gerade
@@ -476,6 +509,10 @@ static const char *obj_type_name(int t)
  * Satzaufbau: Typ, A (Symbol/Attribut), B (Objekt/Funktion oder
  * -99), Ausdruck, Indexausdruck, Objektindexausdruck, naechster
  * Satz, Sprungziel, naechster Satz. */
+/* izt_objref schreibt einen Objektverweis; der Indexausdruck
+ * steht in einem eigenen Chunk und wird in eckige Klammern
+ * gesetzt. Negative Objektnummer heisst vermutlich invoker
+ * (siehe Kommentar dort) und wird so ausgegeben. */
 static int izt_stmt(Izt *z, Buf *b, const unsigned char *s)
 {
     int type = (int)rd16(s, 2);
@@ -621,6 +658,11 @@ badtype:
  * Byte hat wie Zellen (roh statt GEOS-Floats) als Bytefeld, und
  * ein Bytefeld (Typ 5), dessen Inhalt als GEOS-Floats vorliegt.
  * Fehlende Feldinhalte werden mit Nullen ersetzt statt abzubrechen. */
+/* izt_stmt macht aus einem 20-Byte-Satz eine Quelltextzeile.
+ * Jeder Anweisungstyp hat seine Feldbelegung (Ziel, Objekt,
+ * Ausdrucks-Chunks); unbekannte Typen und Verweise ausserhalb
+ * der Listen geben eine Meldung mit dem Verursacher statt
+ * eines halben Programms. */
 static int izt_variables(Izt *z, Buf *b)
 {
     static const char *builtins[] = {
@@ -705,6 +747,10 @@ static int izt_variables(Izt *z, Buf *b)
  * direkt einen GEOS-Float statt Laenge+Text. Geometrie mit Zahlen
  * (position, char_size, pixel_size) traegt zwei Floats, wrap einen.
  * Nullbytes am Ende sind Fuellbytes des Originals. */
+/* izt_variables gibt den variables-Abschnitt aus: Skalare mit
+ * Anfangswert, Felder mit allen Zellen aus ihrem Chunk.
+ * Bytefelder werden an der Chunk-Groesse erkannt (ein Byte je
+ * Zelle statt zehn), siehe Kommentar im Code. */
 static int izt_objects(Izt *z, Buf *b)
 {
     long p = z->mods;
@@ -852,6 +898,10 @@ bad:
 /* Funktionen: Die Saetze stehen in Quelltextreihenfolge im Heap,
  * Ausdrucks-Chunks dazwischen. Erster und letzter Satz stehen in
  * der Funktionsliste. */
+/* izt_objects gibt die Objektdefinitionen aus. Die
+ * Modifikationen (display, Geometrie, Ausrichtung) stehen als
+ * eigene Liste am Dateiende und werden erst je Objekt
+ * gesammelt, dann unter die passende Definition geschrieben. */
 static int izt_functions(Izt *z, Buf *b)
 {
     int i;
@@ -893,6 +943,10 @@ static int izt_functions(Izt *z, Buf *b)
 
 /* .IZT in Quelltext zurueckuebersetzen. Ergebnis mit izl_izt_free
  * freigeben; bei Fehler 0 und Meldung in err. */
+/* izt_functions folgt der Satzkette jeder Funktion und gibt
+ * die Saetze in Quelltextreihenfolge aus; ein fehlendes end
+ * wird ergaenzt, damit der Kern die Funktion annimmt. Die
+ * Schutzzaehlung gegen Endlos-Ketten steht im Code. */
 char *izl_izt_decompile(const unsigned char *d, long len, int german,
                         char *err, int errmax)
 {
@@ -934,6 +988,10 @@ typedef struct {
     int fail;
 } Chunks;
 
+/* izl_izt_decompile ist der Eingang des Lesens: pruefen, dann
+ * Variablen, Objekte, Funktionen in dieser Reihenfolge in
+ * einen Puffer schreiben. Bei Fehler wird der Puffer verworfen
+ * und nur die Meldung zurueckgegeben. */
 static unsigned chunk_add(Chunks *cs, const unsigned char *data, long size)
 {
     long total = 2 + size;              /* Groessenwort + Daten */
@@ -967,6 +1025,11 @@ static unsigned chunk_add(Chunks *cs, const unsigned char *data, long size)
     if (cs->heap.fail) cs->fail = 1;
     return handle;
 }
+/* chunk_add haengt einen Chunk an den Heap: zwei Byte Vorspann,
+ * Groessenwort, Daten, auf gerade Laenge aufgefuellt. Die
+ * Positionen in offs sind erst relativ zum Heap-Anfang, weil
+ * die Tabellengroesse (und damit der Heap-Anfang in der Datei)
+ * erst am Ende feststeht; das Handle folgt aus dem Index. */
 static unsigned chunk_text(Chunks *cs, const char *s)
 {
     return chunk_add(cs, (const unsigned char *)s, (long)strlen(s) + 1);
@@ -982,6 +1045,8 @@ typedef struct {
     int fail;
 } ExprW;
 
+/* chunk_text ist chunk_add fuer eine Zeichenkette samt
+ * abschliessender Null. */
 static void expr_write(ExprW *w, int node)
 {
     Node *n;
@@ -1078,6 +1143,12 @@ static void expr_write(ExprW *w, int node)
  * Zeichen und mehr als 122 Variablen (Namensbyte im Ausdruck)
  * kann das alte Format nicht; dann gibt es eine Meldung mit dem
  * konkreten Grund statt einer kaputten Datei. */
+/* expr_write ist das Gegenstueck zu izt_expr: Aus dem
+ * Ausdrucksbaum des Kerns wird Token-Text, Variablen als
+ * Namensbyte, Teilausdruecke geklammert. fail meldet, was das
+ * alte Format nicht kann (z. B. zu viele Variablen); der
+ * Aufrufer macht daraus eine Meldung statt einer kaputten
+ * Datei. symmap bildet Kernsymbole auf IZT-Nummern ab. */
 int izl_izt_write(IzlInterp *ip, unsigned char **out, long *outlen,
                   char *err, int errmax)
 {
