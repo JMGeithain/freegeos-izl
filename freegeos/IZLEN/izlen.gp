@@ -33,3 +33,6 @@ resource ProgResource ui-object
 resource IzlBackCode  fixed code read-only shared
 
 export IzlFileSelClass
+export IzlDialogClass
+export IzlNameTextClass
+export IzlLogTextClass

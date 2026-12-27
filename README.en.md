@@ -39,10 +39,17 @@ File names must fit the DOS 8.3 scheme (eight characters plus `.IZL`). Build ins
 
 ## Status
 
-Version 3.6 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.6.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.
+New in 3.6.1: source restructuring only, behaviour unchanged
+(same pattern as Notensatz 2.0.1, thanks to Rainer, Jirka and
+Wilfried for the criticism): the user-interface implementation now
+lives in its own translation unit `freegeos/izlapp.goc`,
+`izlapp.goh` holds only the class declarations (interface), and
+cryptic variable names were renamed to readable ones. Token,
+resources and the core in `core/` are unchanged.
 New in 3.6: three more points from Bernd (Mütze), thank you!
 Byte arrays in `.IZT` files are now allowed, reading and writing –
 IZL 2 could do that, 3.5 could not, so some programs failed. TXT

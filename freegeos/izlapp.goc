@@ -1,0 +1,2165 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   IZL 3 fuer FreeGEOS - deutsche und englische Fassung
+ *  DATEI:     izlapp.goc  (eigene Uebersetzungseinheit)
+ *
+ *  Oberflaeche fuer den IZL-Interpreterkern (core/). Jedes IZL-Objekt
+ *  wird aus einer Vorlage (TemplateUI) in einen eigenen Objektblock
+ *  kopiert; Knoepfe und Menuepunkte melden sich mit MSG_IZL_INVOKE.
+ *  Das Fenster richtet sich nach dem Inhalt, Meldungen erscheinen nur
+ *  bei Fehlern (oder auf Wunsch im Fenster "Meldungen").
+ *
+ *  Musterumbau 3.6.1 (wie Notensatz 2.0.1): Die Implementierung stand
+ *  frueher komplett in izlapp.goh und wurde von izl.goc/izlen.goc
+ *  eingebunden. Jetzt ist sie diese eigene .goc-Uebersetzungseinheit;
+ *  izlapp.goh enthaelt nur noch die Klassen-Deklarationen
+ *  (Schnittstelle). Verhalten, Token (IZL3/IZLE, 16506) und
+ *  Ressourcen sind unveraendert, kryptische Variablennamen sind
+ *  sprechend umbenannt (lokale i/j/x/y bleiben). Alle @method-
+ *  Eintraege beider Klassen stehen hier in einer Einheit - in
+ *  mehreren .goc wuerde jede eine eigene ClassStruct-Kopie erzeugen
+ *  und Methoden der anderen Kopie wuerden nie gerufen
+ *  (Notensatz-Lehre). Der Kern in core/ bleibt unveraendert; er
+ *  spricht die Oberflaeche ueber die Backend-Funktionen unten an
+ *  (feste Ressource IzlBackCode, siehe dort).
+ *
+ *  Sprache: Englisch setzt IZL_EN per GOCFLAGS in local.mk der
+ *  IZLEN-Fassung (freegeos/build.sh); der Schalter wird hier in den
+ *  C-Teil uebernommen, damit @ifdef- und #ifdef-Zweige dieselbe
+ *  Sprache waehlen. Deutsch ist der Standardfall ohne IZL_EN.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ *  Umlaute in Texten als Oktal-Escapes im GEOS-Zeichensatz:
+ *  \212 ae  \232 oe  \237 ue  \200 Ae  \205 Oe  \206 Ue  \247 ss
+ *
+ ***********************************************************************/
+
+/* Sprache auch fuer den C-Uebersetzer (wie im Notensatz-Hauptmodul) */
+@ifdef IZL_EN
+#define IZL_EN 1
+@endif
+
+@include <stdapp.goh>
+@include <Objects/vTextC.goh>
+#include <timer.h>
+#include <timedate.h>
+#include <file.h>
+#include <initfile.h>
+#include <system.h>
+#include <string.h>
+#include <localize.h>
+@include <iacp.goh>
+#include <stdlib.h>
+#include "izl.h"
+#include "izl_int.h"
+
+/* Schnittstelle: Klassen und Nachrichten (nur Deklarationen) */
+@include "izlapp.goh"
+
+#define MAX_DRAW_OPS 400     /* Zeichenbefehle je graphic-Objekt */
+
+/* Lesehilfe: Diese Datei ist die ganze GEOS-Oberflaeche von IZL.
+ * Oben stehen die Ressourcen (Fenster, Menues, Dialoge und die
+ * Vorlagen fuer Programmobjekte), darunter der Zustand, die
+ * Backend-Funktionen, die der Kern in core/ ueber Funktionszeiger
+ * aufruft (BeCreate, BeUpdate, Dateien, Timer, Klang), dann
+ * Laden/Entladen eines Programms und zuletzt die Methoden, die
+ * Menuepunkte und Nachrichten beantworten. Der Kern selbst kennt
+ * kein GEOS; alles Sichtbare entsteht hier. */
+/* @classdecl nur hier im Hauptmodul, wo die Objekte definiert sind */
+@classdecl IzlProcessClass, neverSaved;
+@classdecl IzlFileSelClass;
+@classdecl IzlDialogClass;
+@classdecl IzlNameTextClass;
+@classdecl IzlLogTextClass;
+
+/***********************************************************************
+ *              Anwendung
+ ***********************************************************************/
+
+@start AppResource;
+
+@object GenApplicationClass IzlApp = {
+    GI_visMoniker = list { @IzlTextMoniker, @IzlLargeIconMoniker,
+                           @IzlSmallIconMoniker, @IzlTinyIconMoniker,
+                           @IzlMiniIconMoniker };
+    GI_comp = @IzlPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @IzlPrimary;
+}
+
+@ifdef IZL_EN
+@visMoniker IzlTextMoniker = "IZL English";
+@else
+@visMoniker IzlTextMoniker = "IZL";
+@endif
+
+@end AppResource;
+
+@start IconResource, data;
+@include "izlicon.goh"
+@include "izllogo.goh"
+@end IconResource;
+
+/***********************************************************************
+ *              Hauptfenster und Menue Datei
+ ***********************************************************************/
+
+@start Interface;
+
+/* GA_KBD_SEARCH_PATH: GEOS sucht Tastenkuerzel (GI_kbdAccelerator) nur in
+ * Zweigen, die so gekennzeichnet sind - vom Fenster bis zum Menuepunkt.
+ * (Fix vom 23.12.2026, Commit cf34531, in den 3.6.1-Umbau uebernommen.) */
+@object GenPrimaryClass IzlPrimary = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlNewDialog,
+              @IzlLogDialog, @IzlAboutDialog;
+    /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt */
+    HINT_SIZE_WINDOW_AS_DESIRED;
+    HINT_CENTER_WINDOW;
+}
+
+@object GenInteractionClass IzlFileMenu = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_comp = @IzlNewTrigger, @IzlOpenTrigger, @IzlSaveIztTrigger, @IzlRestartTrigger, @IzlStopTrigger,
+              @IzlToolsGroup, @IzlInfoTrigger;
+    GII_visibility = GIV_POPUP;
+    ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
+}
+
+/* Datei > Neues Programm: fragt nach einem Namen (Dialog IzlNewDialog).
+   Kein "..." im Text: HINT_TRIGGER_BRINGS_UP_WINDOW laesst die
+   Oberflaeche die drei Punkte selbst anhaengen (wie bei "Info ueber
+   IZL..."), eigene Punkte wuerden doppelt erscheinen. */
+@object GenTriggerClass IzlNewTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'N', "New Program";
+@else
+    GI_visMoniker = 'N', "Neues Programm";
+@endif
+    GI_kbdAccelerator = control 'n';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @IzlNewDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+@object GenTriggerClass IzlOpenTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "Open Program";
+@else
+    GI_visMoniker = 'f', "Programm \232ffnen";
+@endif
+    GI_kbdAccelerator = control 'o';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @IzlOpenDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Datei > Als .IZT speichern: schreibt das geladene Programm als
+   alte Token-Datei neben die Programmdatei (gleicher Name, .IZT),
+   wie es IZL 2.0 konnte. Kein "..." im Text (siehe oben). */
+@object GenTriggerClass IzlSaveIztTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'S', "Save as .IZT";
+@else
+    GI_visMoniker = 'p', "Als .IZT speichern";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_SAVE_IZT;
+}
+
+@object GenTriggerClass IzlRestartTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'R', "Restart Program";
+@else
+    GI_visMoniker = 'N', "Neu starten";
+@endif
+    GI_kbdAccelerator = control 'r';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_RESTART;
+}
+
+@object GenTriggerClass IzlStopTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Close Program";
+@else
+    GI_visMoniker = 'b', "Programm beenden";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_STOP;
+}
+
+@object GenInteractionClass IzlToolsGroup = {
+    GI_comp = @IzlTraceGroup, @IzlLogTrigger;
+}
+
+@object GenBooleanGroupClass IzlTraceGroup = {
+    GI_comp = @IzlTraceBool;
+    GBGI_destination = process;
+    GBGI_applyMsg = MSG_IZL_SET_TRACE;
+}
+
+@object GenBooleanClass IzlTraceBool = {
+@ifdef IZL_EN
+    GI_visMoniker = 'T', "Trace Statements";
+@else
+    GI_visMoniker = 'T', "Anweisungen verfolgen (Trace)";
+@endif
+    GBI_identifier = 1;
+}
+
+@object GenTriggerClass IzlLogTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'M', "Messages";
+@else
+    GI_visMoniker = 'M', "Meldungen";
+@endif
+    GTI_destination = @IzlLogDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+@object GenTriggerClass IzlInfoTrigger = {
+@ifdef IZL_EN
+    GI_visMoniker = 'A', "About IZL";
+@else
+    GI_visMoniker = 'I', "Info \237ber IZL";
+@endif
+    GTI_destination = @IzlAboutDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Hier haengen die Objekte des geladenen Programms */
+@object GenInteractionClass IzlContent = {
+    GI_comp = @IzlWelcome;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+
+@object GenGlyphClass IzlWelcome = {
+@ifdef IZL_EN
+    GI_visMoniker = "No IZL program loaded - File > Open Program...";
+@else
+    GI_visMoniker = "Kein IZL-Programm geladen - Datei > Programm \232ffnen...";
+@endif
+}
+
+/* ---------- Programm oeffnen ---------- */
+
+@object IzlDialogClass IzlOpenDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "Open IZL Program";
+@else
+    GI_visMoniker = "IZL-Programm \232ffnen";
+@endif
+    GI_comp = @IzlOpenSel, @IzlOpenOK, @IzlOpenCancel;
+    /* GA_KBD_SEARCH_PATH auch am Dialog selbst: Die Oberflaeche sucht
+       das ESC-Tastenkuerzel des Abbrechen-Knopfs nur in gekennzeichneten
+       Zweigen. Auf Johannes' UI (CUA/ISUI) reichte IC_DISMISS allein
+       nicht (26.12.2026), in Basebox schon - darum beides ausdruecklich. */
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+
+@object IzlFileSelClass IzlOpenSel = {
+    GFSI_fileCriteria = FSFC_MASK_CASE_INSENSITIVE | FSFC_DIRS |
+                        FSFC_NON_GEOS_FILES;
+    GFSI_destination = process;
+    GFSI_notificationMsg = MSG_IZL_OPEN_NOTIFY;
+    ATTR_GEN_PATH_DATA = {SP_DOCUMENT, "."};
+    ATTR_GEN_FILE_SELECTOR_NAME_MASK = {"*.IZ?"};
+    HINT_FILE_SELECTOR_NUMBER_OF_FILES_TO_SHOW = 10;
+}
+
+@object GenTriggerClass IzlOpenOK = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "Open";
+@else
+    GI_visMoniker = 'f', "\205ffnen";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_OPEN_SELECTED;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* "Abbrechen"-Knopf, drei Zuweisungen im Ressourcen-Teil, damit ESC
+   auf jeder Oberflaeche schliesst (Johannes' Hinweis 26.12.2026:
+   "In der Regel ist das etwas, was im Ressource-Editor zugewiesen
+   werden kann" - er hatte recht):
+   1. Moniker @VMO_CANCEL: Erst dieser Moniker macht den Knopf fuer
+      die Oberflaeche zum Abbrechen-Knopf; die Hilfe-Bibliothek
+      schreibt dazu woertlich, ein VMO_CANCEL-Moniker erlaube ESC,
+      diesen Knopf auszuloesen (Library/User/Help/helpControl.ui).
+      Ohne Moniker (erster Versuch) ging ESC nur in Basebox, nicht
+      auf Johannes' UI. Der Text dahinter ist die Beschriftung.
+   2. GI_kbdAccelerator ESCAPE: ESC ausdruecklich als Tastenkuerzel
+      dieses Knopfs (Muster FolderEd), unabhaengig vom Moniker-Weg.
+   3. IC_DISMISS + GA_SIGNAL_INTERACTION_COMPLETE: schliesst den
+      modalen Dialog ohne Aktion, wie ein Klick. */
+@object GenTriggerClass IzlOpenCancel = {
+@ifdef IZL_EN
+    GI_visMoniker = @VMO_CANCEL, "Cancel";
+@else
+    GI_visMoniker = @VMO_CANCEL, "Abbrechen";
+@endif
+    GI_kbdAccelerator = @specificUI ESCAPE;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE | GA_KBD_SEARCH_PATH;
+    HINT_SEEK_REPLY_BAR;
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = IC_DISMISS;
+}
+
+/* ---------- Neues Programm anlegen ----------
+   Der Dialog fragt nur nach dem Dateinamen (8 Zeichen, DOS-Regeln).
+   "Anlegen" schickt MSG_IZL_NEW_CREATE an den Prozess; der legt die Datei
+   in DOCUMENT\IZL-APPS an, laedt sie und oeffnet sie im Text-Editor.
+   Der Dialog schliesst sich erst, wenn das geklappt hat (kein
+   GA_SIGNAL_INTERACTION_COMPLETE), damit man bei einem Fehler gleich
+   einen anderen Namen eintippen kann. */
+
+@object IzlDialogClass IzlNewDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "New IZL Program";
+@else
+    GI_visMoniker = "Neues IZL-Programm";
+@endif
+    GI_comp = @IzlNewName, @IzlNewHint, @IzlNewOK, @IzlNewCancel;
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;   /* ESC-Suche, siehe IzlOpenDialog */
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+}
+
+/* Eingabefeld fuer den Namen ohne ".IZL" */
+@object IzlNameTextClass IzlNewName = {
+@ifdef IZL_EN
+    GI_visMoniker = 'N', "Name:";
+@else
+    GI_visMoniker = 'N', "Name:";
+@endif
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    GTXI_maxLength = 8;
+    ATTR_GEN_TEXT_LEGAL_DOS_FILENAMES;      /* nur Zeichen, die DOS erlaubt */
+    HINT_DEFAULT_FOCUS;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 12, 0, 0 };
+    /* "Anlegen" erst aktiv, wenn etwas eingetippt ist; die Eingabetaste
+       loest im Dialog den Standardknopf "Anlegen" aus */
+    ATTR_GEN_TEXT_SET_OBJECT_ENABLED_WHEN_TEXT_EXISTS = @IzlNewOK;
+}
+
+/* Kurzer Hinweis, wo die Datei landet und was danach passiert */
+@object GenGlyphClass IzlNewHint = {
+@ifdef IZL_EN
+    GI_visMoniker = "Saved as NAME.IZL in DOCUMENT\\IZL-APPS and opened in the Text Editor.";
+@else
+    GI_visMoniker = "Wird als NAME.IZL in DOCUMENT\\IZL-APPS angelegt und im Text-Editor ge\232ffnet.";
+@endif
+}
+
+@object GenTriggerClass IzlNewOK = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Create";
+@else
+    GI_visMoniker = 'A', "Anlegen";
+@endif
+    GI_states = @default & ~GS_ENABLED;     /* erst aktiv, wenn ein Name da ist */
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_NEW_CREATE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* "Abbrechen" wie im Oeffnen-Dialog (siehe IzlOpenCancel fuer die
+   Begruendung aller drei Zuweisungen): VMO_CANCEL-Moniker,
+   ESC-Tastenkuerzel und IC_DISMISS, damit ESC den Dialog auch ohne
+   Maus schliesst, ohne eine Datei anzulegen. */
+@object GenTriggerClass IzlNewCancel = {
+@ifdef IZL_EN
+    GI_visMoniker = @VMO_CANCEL, "Cancel";
+@else
+    GI_visMoniker = @VMO_CANCEL, "Abbrechen";
+@endif
+    GI_kbdAccelerator = @specificUI ESCAPE;
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE | GA_KBD_SEARCH_PATH;
+    HINT_SEEK_REPLY_BAR;
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = IC_DISMISS;
+}
+
+/* ---------- Meldungen (Bernds Punkt 2: nur auf Wunsch) ---------- */
+
+@object IzlDialogClass IzlLogDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "IZL Messages";
+@else
+    GI_visMoniker = "IZL-Meldungen";
+@endif
+    GI_comp = @IzlLogText, @IzlLogClear, @IzlLogClose;
+    /* GA_KBD_SEARCH_PATH, damit die Oberflaeche das ESC-Tastenkuerzel
+       des OK-Knopfs (IzlLogClose) in diesem Zweig ueberhaupt sucht.
+       Dieser Dialog ist nicht modal (Meldungen sollen neben dem
+       Programm offen bleiben koennen), darum greift hier nicht der
+       ESC-Weg der modalen Dialoge ueber IC_DISMISS allein. */
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GII_visibility = GIV_DIALOG;
+    GII_type = GIT_COMMAND;
+    GII_attrs = @default | GIA_NOT_USER_INITIATABLE;
+}
+
+@object IzlLogTextClass IzlLogText = {
+    GI_attrs = @default | GA_READ_ONLY;
+    GTXI_attrs = @default | GTA_INIT_SCROLLING;
+    HINT_FIXED_SIZE = { SST_AVG_CHAR_WIDTHS | 60, SST_LINES_OF_TEXT | 12, 0 };
+}
+
+@object GenTriggerClass IzlLogClear = {
+@ifdef IZL_EN
+    GI_visMoniker = 'C', "Clear";
+@else
+    GI_visMoniker = 'L', "Leeren";
+@endif
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_CLEAR_LOG;
+    HINT_SEEK_REPLY_BAR;
+}
+
+@object GenTriggerClass IzlLogClose = {
+@ifdef IZL_EN
+    GI_visMoniker = 'O', "OK";
+@else
+    GI_visMoniker = 'O', "OK";
+@endif
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE | GA_KBD_SEARCH_PATH;
+    /* ESC schliesst die Meldungen wie ein Klick auf OK (Muster aus
+       FolderEd/Hilfe: specificUI ESCAPE als Tastenkuerzel). */
+    GI_kbdAccelerator = @specificUI ESCAPE;
+    HINT_SEEK_REPLY_BAR;
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = IC_DISMISS;
+}
+
+/* ---------- Info-Fenster wie bei Rechner und GeoMoorhuhn lite ---------- */
+
+@object GenInteractionClass IzlAboutDialog = {
+@ifdef IZL_EN
+    GI_visMoniker = "About IZL";
+@else
+    GI_visMoniker = "Info \237ber IZL";
+@endif
+    GI_comp = @IzlAboutLine1, @IzlAboutLine2, @IzlAboutLogoGlyph,
+              @IzlAboutLine4, @IzlAboutLine5, @IzlAboutLine6, @IzlAboutOK;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+@ifdef IZL_EN
+@object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6.1 (English)"; }
+@object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
+@else
+@object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6.1 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
+@endif
+@object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
+@object GenGlyphClass IzlAboutLine4 = { GI_visMoniker = "2026 \xa9 by M\x9allerjaner"; }
+@object GenGlyphClass IzlAboutLine5 = { GI_visMoniker = "Johannes M\x9aller, Syhra"; }
+@object GenTriggerClass IzlAboutOK = {
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+    /* IC_DISMISS wie bei den Abbrechen-Knoepfen, damit auch ESC das
+       Info-Fenster schliesst (systematisch zu Strg+O/Strg+N). */
+    ATTR_GEN_TRIGGER_INTERACTION_COMMAND = IC_DISMISS;
+}
+
+@end Interface;
+
+/***********************************************************************
+ *              Vorlagen fuer IZL-Objekte (werden kopiert)
+ ***********************************************************************/
+
+@start TemplateUI;
+
+@object GenInteractionClass TplFrame = {
+    GI_states = @default & ~GS_USABLE;
+}
+
+@object GenTriggerClass TplButton = {
+    GI_states = @default & ~GS_USABLE;
+    GTI_destination = process;
+    GTI_actionMsg = MSG_IZL_INVOKE;
+}
+
+@object GenGlyphClass TplLabel = {
+    GI_states = @default & ~GS_USABLE;
+}
+
+@object GenTextClass TplText = {
+    GI_states = @default & ~GS_USABLE;
+    GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
+    GTXI_maxLength = 255;
+}
+
+@object GenValueClass TplValue = {
+    GI_states = @default & ~GS_USABLE;
+    GVLI_minimum = MakeWWFixed(-32768.0);
+    GVLI_maximum = MakeWWFixed(32767.0);
+}
+
+@object GenViewClass TplView = {
+    GI_states = @default & ~GS_USABLE;
+    GVI_content = process;
+    GVI_horizAttrs = @default | GVDA_NO_LARGER_THAN_CONTENT
+                              | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_vertAttrs  = @default | GVDA_NO_LARGER_THAN_CONTENT
+                              | GVDA_NO_SMALLER_THAN_CONTENT;
+    GVI_color = { C_WHITE, 0, 0, 0 };
+}
+
+@object IzlFileSelClass TplFileSel = {
+    GI_states = @default & ~GS_USABLE;
+    GFSI_fileCriteria = FSFC_MASK_CASE_INSENSITIVE | FSFC_DIRS |
+                        FSFC_NON_GEOS_FILES | FSFC_GEOS_NON_EXECUTABLES;
+    HINT_FILE_SELECTOR_NUMBER_OF_FILES_TO_SHOW = 6;
+}
+
+@end TemplateUI;
+
+/* Wird fuer jedes geladene Programm dupliziert */
+@start ProgResource;
+
+@object GenInteractionClass ProgRoot = {
+    GI_states = @default & ~GS_USABLE;
+    HINT_ORIENT_CHILDREN_VERTICALLY;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+
+@object GenInteractionClass ProgMenu = {
+    GI_states = @default & ~GS_USABLE;
+@ifdef IZL_EN
+    GI_visMoniker = 'P', "Program";
+@else
+    GI_visMoniker = 'P', "Programm";
+@endif
+    GII_visibility = GIV_POPUP;
+}
+
+@end ProgResource;
+
+/***********************************************************************
+ *              Zustand
+ ***********************************************************************/
+
+/* Zu jedem Kern-Objekt gibt es einen UiObjectState-Eintrag: das GEOS-
+ * Objekt (uiObject, 0 bei file-Objekten ohne Anzeige), bei graphic-
+ * Objekten die Liste der Zeichenbefehle (drawOps) zum Neuzeichnen,
+ * needsRedraw als Neuzeichnen-Wunsch und den Timer-Rest. uiObjects hat
+ * IZL_MAX_OBJS Eintraege und wird einmal angelegt; progBlock ist
+ * der duplizierte Ressourcenblock des geladenen Programms mit
+ * loadedRoot (Inhalt) und loadedMenu (seine Menuepunkte). progDisk/progPath/
+ * progFile merken das geladene Programm fuer Neustart und
+ * .IZT-Speichern, traceOn den Meldungs-Schalter. */
+typedef struct {
+    /* penWidth: Strichstaerke in Pixeln (1..255), wie sie beim draw-Befehl
+       eingestellt war. Sie muss je Befehl gespeichert werden, weil das
+       Neuzeichnen (MSG_META_EXPOSED) sonst nur die zuletzt gesetzte
+       Staerke kennt und alte Linien falsch duenn oder dick wuerden.
+       Bei gefuellten Formen ist penWidth ohne Bedeutung. */
+    byte  shape, filled, color, penWidth;
+    sword x, y, width, height;
+} DrawCommand;
+
+typedef struct {
+    optr         uiObject;
+    DrawCommand *drawOps;
+    word         opCount;
+    word         needsRedraw;
+    long         timerTicks;      /* verbleibende Ticks, 0 = aus */
+} UiObjectState;
+
+static IzlInterp  *loadedInterpreter = 0;
+static UiObjectState *uiObjects = 0;
+static MemHandle   progBlock = 0;
+static optr        loadedRoot, loadedMenu;
+static word        progMenuItems = 0;
+static TimerHandle tickerHandle = 0;
+static word        tickerId = 0;
+static word        traceOn = 0;
+static DiskHandle  progDisk = 0;
+static char        progPath[PATH_BUFFER_SIZE];
+static char        progFile[FILE_LONGNAME_BUFFER_SIZE];
+
+/* Alle sichtbaren Texte der Oberflaeche stehen hier zweimal,
+ * englisch (IZL_EN) und deutsch; LOCALE waehlt zugleich die
+ * Sprache des Kerns, damit Meldungen und Oberflaeche dieselbe
+ * Sprache sprechen. Die \232/\212-Schreibweise sind die
+ * GEOS-Zeichensatz-Bytes fuer ue/ae in den deutschen Texten. */
+#ifdef IZL_EN
+#define LOCALE (&izl_locale_en)
+#define TEXT_NO_WAV  "WAV files cannot be played here: "
+#define TEXT_NO_SERIAL  "Serial ports are not supported yet."
+#define TEXT_READ_ERROR "Cannot read the program file."
+#define TEXT_TOO_BIG  "This program file is too large for IZL (over 60000 bytes)."
+#define TEXT_IZT_SAVED  "Saved as token file: "
+#define TEXT_NO_PROGRAM    "No IZL program is loaded yet."
+#define TEXT_IZT_SAVE_ERROR "The .IZT file could not be written."
+#define TEXT_NEW_NAME   "Please enter a name with letters or digits."
+#define TEXT_NEW_EXISTS "A program with this name already exists. Please choose another name or open it with File > Open Program."
+#define TEXT_NEW_ERROR    "The new program file could not be created."
+#define TEXT_NO_EDITOR  "The Text Editor could not be started. Please open the file there yourself."
+/* Vorlage fuer Datei > Neues Programm (GEOS-Zeichensatz, CR LF) */
+#define TEXT_NEW_TEMPLATE \
+"# New IZL program - edit it in the Text Editor, save it and\r\n" \
+"# choose File > Restart Program in IZL.\r\n" \
+"\r\n" \
+"variables;\r\n" \
+"  count = 0;\r\n" \
+"end;\r\n" \
+"\r\n" \
+"frame main; vertical; box; center_h; end;\r\n" \
+"label info, main; display \"Not pressed yet\"; end;\r\n" \
+"button press, main; display \"Press me\"; end;\r\n" \
+"\r\n" \
+"function press;\r\n" \
+"  count = count + 1;\r\n" \
+"  put info, \"Pressed: \" & string(count);\r\n" \
+"end;\r\n"
+#else
+#define LOCALE (&izl_locale_de)
+#define TEXT_NO_WAV  "WAV-Dateien k\232nnen hier nicht abgespielt werden: "
+#define TEXT_NO_SERIAL  "Serielle Schnittstellen werden noch nicht unterst\237tzt."
+#define TEXT_READ_ERROR "Die Programmdatei kann nicht gelesen werden."
+#define TEXT_TOO_BIG  "Diese Programmdatei ist zu gro\247 f\237r IZL (\237ber 60000 Byte)."
+#define TEXT_IZT_SAVED  "Als Token-Datei gespeichert: "
+#define TEXT_NO_PROGRAM    "Es ist noch kein IZL-Programm geladen."
+#define TEXT_IZT_SAVE_ERROR "Die .IZT-Datei konnte nicht geschrieben werden."
+#define TEXT_NEW_NAME   "Bitte einen Namen aus Buchstaben oder Ziffern eingeben."
+#define TEXT_NEW_EXISTS "Ein Programm mit diesem Namen gibt es schon. Bitte einen anderen Namen w\212hlen oder es mit Datei > Programm \232ffnen laden."
+#define TEXT_NEW_ERROR    "Die neue Programmdatei konnte nicht angelegt werden."
+#define TEXT_NO_EDITOR  "Der Text-Editor lie\247 sich nicht starten. Bitte die Datei dort selbst \232ffnen."
+/* Vorlage fuer Datei > Neues Programm (GEOS-Zeichensatz, CR LF;
+   beim Schreiben wird sie in den DOS-Zeichensatz umgesetzt) */
+#define TEXT_NEW_TEMPLATE \
+"# Neues IZL-Programm - im Text-Editor bearbeiten, speichern und\r\n" \
+"# in IZL Datei > Neu starten w\212hlen.\r\n" \
+"\r\n" \
+"variables;\r\n" \
+"  zahl = 0;\r\n" \
+"end;\r\n" \
+"\r\n" \
+"frame haupt; vertical; box; center_h; end;\r\n" \
+"label anzeige, haupt; display \"Noch nicht gedr\237ckt\"; end;\r\n" \
+"button knopf, haupt; display \"Dr\237ck mich\"; end;\r\n" \
+"\r\n" \
+"function knopf;\r\n" \
+"  zahl = zahl + 1;\r\n" \
+"  put anzeige, \"Gedr\237ckt: \" & string(zahl);\r\n" \
+"end;\r\n"
+#endif
+
+/* Ordner fuer neue Programme (unter DOCUMENT) */
+#define NEW_PROGRAM_FOLDER "IZL-APPS"
+
+/***********************************************************************
+ *              Hilfen
+ ***********************************************************************/
+
+/* IzlDebugPrint schreibt nur in der Testfassung (IZL_DEBUG) ein
+ * Protokoll nach DOCUMENT\IZLDBG.TXT; in der normalen Fassung
+ * ist DebugPrint(t) leer und kostet nichts. FilePushDir/FilePopDir,
+ * damit das Protokoll den aktuellen Ordner des Programms nicht
+ * verstellt. */
+#ifdef IZL_DEBUG
+void IzlDebugPrint(const char *text)
+{
+    FileHandle fileHandle;
+    FilePushDir();
+    FileSetStandardPath(SP_DOCUMENT);
+    fileHandle = FileOpen("IZLDBG.TXT", FILE_ACCESS_RW | FILE_DENY_NONE);
+    if (!fileHandle) fileHandle = FileCreate("IZLDBG.TXT", FILE_CREATE_NO_TRUNCATE | FCF_NATIVE | FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
+    if (fileHandle) { FilePos(fileHandle, 0, FILE_POS_END); FileWrite(fileHandle, (void *)text, strlen(text), FALSE); FileWrite(fileHandle, "\r\n", 2, FALSE); FileClose(fileHandle, FALSE); }
+    FilePopDir();
+}
+#define DebugPrint(t) IzlDebugPrint(t)
+#else
+#define DebugPrint(t)
+#endif
+
+/* LogAppend haengt eine Zeile an das Meldungsfenster (Bernds
+ * Punkt 2: Meldungen nur auf Wunsch sehen, darum Fenster statt
+ * Dialog). \r ist das Absatzzeichen des Textobjekts. */
+static void LogAppend(const char *text)
+{
+    @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR(text, 0);
+    @call IzlLogText::MSG_VIS_TEXT_APPEND_PTR("\r", 0);
+}
+
+/* ShowError/ShowInfo sind die beiden Standarddialoge: Fehler
+ * mit Fehlerzeichen, Hinweis neutral. Nur fuer Dinge, die der
+ * Benutzer sofort sehen muss; alles andere geht ins
+ * Meldungsfenster. */
+static void ShowError(const char *text)
+{
+    UserStandardDialog((char *)0, (char *)0, (char *)0, (char *)0,
+                       (char *)text,
+                       ((CDT_ERROR << CDBF_DIALOG_TYPE_OFFSET) |
+                        (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
+}
+
+static void ShowInfo(const char *text)
+{
+    UserStandardDialog((char *)0, (char *)0, (char *)0, (char *)0,
+                       (char *)text,
+                       ((CDT_NOTIFICATION << CDBF_DIALOG_TYPE_OFFSET) |
+                        (GIT_NOTIFICATION << CDBF_INTERACTION_TYPE_OFFSET)));
+}
+
+/* AddHint haengt einen Geometrie-Hinweis (Var-Data) an ein
+ * frisch dupliziertes Objekt, bevor es sichtbar wird; die
+ * Oberflaeche liest die Hinweise beim Aufbau des Elternobjekts. */
+static void AddHint(optr targetObject, word hintType, void *hintData, word hintSize)
+{
+    @call targetObject::MSG_META_ADD_VAR_DATA(hintType, hintSize, hintData);
+}
+
+/* SetMoniker ersetzt die Beschriftung eines Objekts.
+ * VUM_DELAYED_VIA_UI_QUEUE: nicht sofort neu zeichnen, sondern
+ * ueber die UI-Warteschlange - das Backend laeuft aus dem Kern
+ * heraus und darf die Anzeige nicht mitten im Lauf umbauen. */
+static void SetMoniker(optr targetObject, const char *text)
+{
+    @call targetObject::MSG_GEN_REPLACE_VIS_MONIKER_TEXT(text, VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* SetValue setzt ein value-Objekt. Der Kern rechnet in double,
+ * das GEOS-Wertobjekt in WWFixed mit 16 Bit Vorkomma; darum
+ * wird vorher auf den darstellbaren Bereich begrenzt, statt
+ * ueberlaufen zu lassen. */
+static void SetValue(optr targetObject, double numberValue)
+{
+    if (numberValue > 32767.0) numberValue = 32767.0;
+    if (numberValue < -32768.0) numberValue = -32768.0;
+    @call targetObject::MSG_GEN_VALUE_SET_VALUE(MakeWWFixed(numberValue), FALSE);
+}
+
+/* "C:\WORK\*.TXT" -> Ordner und Maske in eine Dateiauswahl */
+static void FileSelApply(optr fileSelector, const char *pathSpec)
+{
+    char folderPath[PATH_BUFFER_SIZE];
+    const char *mask = pathSpec;
+    const char *scanPtr;
+    word folderLength;
+    for (scanPtr = pathSpec; *scanPtr; scanPtr++) if (*scanPtr == '\\' || *scanPtr == ':') mask = scanPtr + 1;
+    folderLength = (word)(mask - pathSpec);
+    if (folderLength > 0 && folderLength < sizeof folderPath) {
+        memcpy(folderPath, pathSpec, folderLength);
+        folderPath[folderLength] = 0;
+        if (folderLength > 1 && folderPath[folderLength - 1] == '\\' && folderPath[folderLength - 2] != ':') folderPath[folderLength - 1] = 0;
+        @call fileSelector::MSG_GEN_PATH_SET(folderPath, 0);
+    }
+    if (*mask) @call fileSelector::MSG_GEN_FILE_SELECTOR_SET_MASK((char *)mask);
+}
+
+/* Der Kern ruft das Backend ueber Funktionszeiger auf. Unter GEOS sind
+   solche Zeiger nur fuer festen (fixed) Code gueltig - darum liegen alle
+   Backend-Funktionen in der festen Ressource IzlBackCode. */
+#pragma code_seg("IzlBackCode")
+
+/***********************************************************************
+ *              Backend fuer den Kern
+ ***********************************************************************/
+
+/* BeMessage ist der Meldeweg des Kerns: Stufe 2 (Trace) nur bei
+ * eingeschaltetem Schalter, Stufe 1 (Fehler) zusaetzlich als
+ * Dialog, alles andere nur ins Meldungsfenster. */
+static void BeMessage(void *userData, int level, const char *text)
+{
+    (void)userData;
+    DebugPrint(text);
+    if (level == 2 && !traceOn) return;
+    LogAppend(text);
+    if (level == 1) ShowError(text);
+}
+
+/* Zeilenumbrueche fuer Textobjekte vereinheitlichen: GEOS kennt im
+   Textobjekt nur \r als Absatzzeichen. Kommt Text aus einer Datei
+   (Block-Lesen in ein Bytefeld, dann append), stehen darin je nach
+   Datei CR+LF, nur LF oder nur CR. Ohne Umwandlung zeigte das
+   Textobjekt die LF als Kaestchen oder gar nicht. Darum wird hier
+   jede Umbruchform zu genau einem \r; der gespeicherte Inhalt des
+   Objekts bleibt unveraendert, nur die Anzeige wird angepasst. */
+static void NormalizeBreaks(char *text)
+{
+    char *readPtr = text, *writePtr = text;
+    while (*readPtr) {
+        if (*readPtr == '\r' || *readPtr == '\n') {
+            *writePtr++ = '\r';
+            if (*readPtr == '\r' && readPtr[1] == '\n') readPtr++;
+            readPtr++;
+        } else *writePtr++ = *readPtr++;
+    }
+    *writePtr = 0;
+}
+
+/* BeCreate baut zu einem Kern-Objekt das GEOS-Objekt: Vorlage
+ * nach Typ duplizieren, unter den richtigen Eltern haengen
+ * (menu_item ins Programm-Menue, sonst ins Elternobjekt oder
+ * an die Wurzel), Anordnung, Groesse und Inhalt aus den
+ * Modifikationen setzen und erst dann sichtbar machen. file-
+ * Objekte bekommen kein GEOS-Objekt. */
+static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
+{
+    IzlObject *izlObject = izl_obj(interpreter, objectIndex);
+    optr parentObject, templateObject, uiObject;
+    char displayText[IZL_MAX_STR];
+    CompSizeHintArgs sizeHint;
+    (void)userData;
+
+    if (izlObject->type == IZL_O_FILE) return;
+    if (izlObject->type == IZL_O_MENUITEM) parentObject = loadedMenu;
+    else if (izlObject->parent >= 0 && uiObjects[izlObject->parent].uiObject &&
+             izl_obj(interpreter, izlObject->parent)->type == IZL_O_FRAME) parentObject = uiObjects[izlObject->parent].uiObject;
+    else parentObject = loadedRoot;
+
+    switch (izlObject->type) {
+    case IZL_O_FRAME:   templateObject = @TplFrame; break;
+    case IZL_O_LABEL:   templateObject = @TplLabel; break;
+    case IZL_O_TEXT:    templateObject = @TplText; break;
+    case IZL_O_VALUE:   templateObject = @TplValue; break;
+    case IZL_O_GRAPHIC: templateObject = @TplView; break;
+    case IZL_O_FILESEL: templateObject = @TplFileSel; break;
+    default:            templateObject = @TplButton; break;   /* button, menu_item */
+    }
+    uiObject = @call templateObject::MSG_GEN_COPY_TREE(progBlock, OptrToChunk(parentObject), CCO_LAST);
+    uiObjects[objectIndex].uiObject = uiObject;
+    izl_obj_text(interpreter, objectIndex, displayText, sizeof displayText);
+
+    /* Anordnung (nur Rahmen) */
+    if (izlObject->type == IZL_O_FRAME) {
+        if (izlObject->flags & IZL_F_HORIZ) AddHint(uiObject, HINT_ORIENT_CHILDREN_HORIZONTALLY, 0, 0);
+        else AddHint(uiObject, HINT_ORIENT_CHILDREN_VERTICALLY, 0, 0);
+        if (izlObject->flags & IZL_F_BOX) AddHint(uiObject, HINT_DRAW_IN_BOX, 0, 0);
+        if (izlObject->flags & IZL_F_CENTER_H) AddHint(uiObject, HINT_CENTER_CHILDREN_HORIZONTALLY, 0, 0);
+        if (izlObject->flags & IZL_F_CENTER_V) AddHint(uiObject, HINT_CENTER_CHILDREN_VERTICALLY, 0, 0);
+        if (izlObject->flags & IZL_F_TOP) AddHint(uiObject, HINT_TOP_JUSTIFY_CHILDREN, 0, 0);
+        if (izlObject->flags & IZL_F_BOTTOM) AddHint(uiObject, HINT_BOTTOM_JUSTIFY_CHILDREN, 0, 0);
+        if (izlObject->flags & IZL_F_LEFT) AddHint(uiObject, HINT_LEFT_JUSTIFY_CHILDREN, 0, 0);
+        if (izlObject->flags & IZL_F_RIGHT) AddHint(uiObject, HINT_RIGHT_JUSTIFY_CHILDREN, 0, 0);
+        if (izlObject->wrap > 0) {
+            word wrapCount = (word)izlObject->wrap;
+            AddHint(uiObject, HINT_WRAP_AFTER_CHILD_COUNT, &wrapCount, sizeof wrapCount);
+        }
+        if (displayText[0]) {
+            SetMoniker(uiObject, displayText);
+            AddHint(uiObject, HINT_PLACE_MONIKER_ABOVE, 0, 0);
+        }
+    }
+
+    /* Groesse */
+    if (izlObject->type == IZL_O_GRAPHIC) {
+        word pixelWidth = izlObject->pw > 0 ? izlObject->pw : 100, pixelHeight = izlObject->ph > 0 ? izlObject->ph : 100;
+        sizeHint.CSHA_width = SST_PIXELS | pixelWidth;
+        sizeHint.CSHA_height = SST_PIXELS | pixelHeight;
+        sizeHint.CSHA_count = 0;
+        AddHint(uiObject, HINT_FIXED_SIZE, &sizeHint, sizeof sizeHint);
+        @call uiObject::MSG_GEN_VIEW_SET_DOC_BOUNDS((sdword)pixelHeight, (sdword)pixelWidth, 0, 0);
+    } else if (izlObject->pw > 0 || izlObject->ph > 0) {
+        sizeHint.CSHA_width = izlObject->pw > 0 ? (SST_PIXELS | izlObject->pw) : 0;
+        sizeHint.CSHA_height = izlObject->ph > 0 ? (SST_PIXELS | izlObject->ph) : 0;
+        sizeHint.CSHA_count = 0;
+        AddHint(uiObject, HINT_FIXED_SIZE, &sizeHint, sizeof sizeHint);
+    } else if (izlObject->cw > 0 || izlObject->ch > 0) {
+        sizeHint.CSHA_width = izlObject->cw > 0 ? (SST_AVG_CHAR_WIDTHS | izlObject->cw) : 0;
+        sizeHint.CSHA_height = izlObject->ch > 0 ? (SST_LINES_OF_TEXT | izlObject->ch) : 0;
+        sizeHint.CSHA_count = 0;
+        AddHint(uiObject, HINT_FIXED_SIZE, &sizeHint, sizeof sizeHint);
+    }
+
+    /* Inhalt */
+    switch (izlObject->type) {
+    case IZL_O_BUTTON: case IZL_O_MENUITEM: {
+        word actionData = (word)objectIndex;
+        SetMoniker(uiObject, displayText[0] ? displayText : (izlObject->type == IZL_O_MENUITEM ?
+                   interpreter->syms[izlObject->sym].name : " "));
+        AddHint(uiObject, ATTR_GEN_TRIGGER_ACTION_DATA, &actionData, sizeof actionData);
+        if (izlObject->type == IZL_O_MENUITEM) progMenuItems++;
+        break;
+    }
+    case IZL_O_LABEL:
+        SetMoniker(uiObject, displayText[0] ? displayText : " ");
+        break;
+    case IZL_O_TEXT:
+        if (izlObject->ch > 1) @call uiObject::MSG_GEN_TEXT_SET_ATTRS(0, GTA_SINGLE_LINE_TEXT);
+        NormalizeBreaks(displayText);
+        @call uiObject::MSG_VIS_TEXT_REPLACE_ALL_PTR(displayText, 0);
+        break;
+    case IZL_O_VALUE:
+        SetValue(uiObject, izlObject->content.type == IZL_T_NUM ? izlObject->content.num : 0.0);
+        break;
+    case IZL_O_FILESEL:
+        @call uiObject::MSG_IZLFS_SET_INDEX((word)objectIndex);
+        @call uiObject::MSG_GEN_FILE_SELECTOR_SET_ACTION(uiObject, MSG_IZLFS_NOTIFY);
+        if (displayText[0]) FileSelApply(uiObject, displayText);
+        break;
+    }
+    /* position x, y; bei der Definition: ATTR_GEN_POSITION_X/Y setzt
+       das Objekt an diese Stelle im Elternobjekt und ueberstimmt
+       damit die Anordnung des Layout-Managers (SDK-Beispiel
+       CustGeom). Menuepunkte haben keinen Platz im Fenster und
+       bekommen darum keine Position. Das Elternobjekt muss gross
+       genug sein (z. B. pixel_size am frame), sonst ragt das
+       Objekt heraus. */
+    if ((izlObject->flags & IZL_F_POS) && izlObject->type != IZL_O_MENUITEM) {
+        sword posX = (sword)izlObject->x, posY = (sword)izlObject->y;
+        AddHint(uiObject, ATTR_GEN_POSITION_X, &posX, sizeof posX);
+        AddHint(uiObject, ATTR_GEN_POSITION_Y, &posY, sizeof posY);
+    }
+    if (izlObject->visible) @call uiObject::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* BeUpdate uebertraegt den aktuellen Inhalt eines Objekts in
+ * die Anzeige (put/append im Programm): Beschriftung, Text,
+ * Zahlenwert oder Dateiauswahl-Maske, je nach Typ. */
+static void BeUpdate(void *userData, IzlInterp *interpreter, int objectIndex)
+{
+    IzlObject *izlObject = izl_obj(interpreter, objectIndex);
+    optr uiObject = uiObjects[objectIndex].uiObject;
+    char displayText[IZL_MAX_STR];
+    (void)userData;
+    if (!uiObject) return;
+    izl_obj_text(interpreter, objectIndex, displayText, sizeof displayText);
+    DebugPrint("update"); DebugPrint(displayText);
+    switch (izlObject->type) {
+    case IZL_O_BUTTON: case IZL_O_MENUITEM: case IZL_O_LABEL: case IZL_O_FRAME:
+        SetMoniker(uiObject, displayText[0] ? displayText : " ");
+        break;
+    case IZL_O_TEXT:
+        NormalizeBreaks(displayText);
+        @call uiObject::MSG_VIS_TEXT_REPLACE_ALL_PTR(displayText, 0);
+        break;
+    case IZL_O_VALUE:
+        SetValue(uiObject, izlObject->content.type == IZL_T_NUM ? izlObject->content.num : 0.0);
+        break;
+    case IZL_O_FILESEL:
+        FileSelApply(uiObject, displayText);
+        break;
+    }
+}
+
+/* BeVisible ist show/hide des Programms: usable oder nicht,
+ * wieder verzoegert ueber die UI-Warteschlange. */
+static void BeVisible(void *userData, IzlInterp *interpreter, int objectIndex, int makeVisible)
+{
+    optr uiObject = uiObjects[objectIndex].uiObject;
+    (void)userData; (void)interpreter;
+    if (!uiObject) return;
+    if (makeVisible) @call uiObject::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    else @call uiObject::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* BeMove setzt ein Objekt an eine feste Stelle (move-Befehl);
+ * Menuepunkte haben keine Stelle und werden uebergangen. */
+static void BeMove(void *userData, IzlInterp *interpreter, int objectIndex)
+{
+    /* move objectIndex, x, y; - das Objekt an eine feste Stelle in seinem
+       Elternobjekt setzen. Der Layout-Manager der generischen
+       Oberflaeche wuerde es bei jeder Geometrie-Aenderung wieder
+       in seine Reihe zurueckholen; ATTR_GEN_POSITION_X/Y ueberstimmt
+       genau diese Anordnung (so macht es das SDK-Beispiel
+       CustGeom). Die neue Position wird als Vardata am Objekt
+       ersetzt (MSG_META_ADD_VAR_DATA ersetzt einen vorhandenen
+       Eintrag gleichen Typs) und die Geometrie sofort neu
+       berechnet, damit der Knopf/die Beschriftung sichtbar
+       springt und auch nach Vergroessern, Verkleinern und
+       hide/show dort bleibt. Die uebrigen Objekte behaelt der
+       Layout-Manager in ihrer Anordnung; der Platz des
+       verschobenen Objekts in der Reihe bleibt frei.
+       Grenze: Das Elternobjekt muss gross genug sein (pixel_size
+       am frame angeben), sonst ragt das Objekt ueber den Rand
+       hinaus. Menuepunkte haben keinen Fensterplatz. */
+    IzlObject *izlObject = izl_obj(interpreter, objectIndex);
+    optr uiObject = uiObjects[objectIndex].uiObject;
+    optr parentObject;
+    sword posX = (sword)izlObject->x, posY = (sword)izlObject->y;
+    (void)userData;
+    if (!uiObject || izlObject->type == IZL_O_MENUITEM) return;
+    /* X und Y einzeln setzen: So steht es im SDK-Beispiel CustGeom,
+       und die Knopf-Klasse der Oberflaeche kennt ATTR_GEN_POSITION_Y
+       fuer ihre eigene Anordnung. */
+    AddHint(uiObject, ATTR_GEN_POSITION_X, &posX, sizeof posX);
+    AddHint(uiObject, ATTR_GEN_POSITION_Y, &posY, sizeof posY);
+    /* Die Hinweise werden von der Oberflaeche beim Aufbau des
+       Objekts ausgewertet (VisSpecBuild/NotifyGeometryValid).
+       Ein blosses "Geometrie ungueltig" liess einen Knopf im
+       Basebox-Test stehen, waehrend eine Beschriftung sprang.
+       Darum wird das Objekt kurz unbrauchbar und wieder brauchbar
+       gemacht: Das baut es neu auf und wendet die neue Position
+       an, wie bei position bei der Definition. Sichtbar ist das
+       nur als kurzes Neuzeichnen an der neuen Stelle. */
+    if (izlObject->visible) {
+        @call uiObject::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call uiObject::MSG_GEN_SET_USABLE(VUM_NOW);
+    }
+    /* Das Elternobjekt neu anordnen und neu zeichnen lassen, damit
+       kein Geisterbild an der alten Stelle stehen bleibt. */
+    parentObject = (izlObject->parent >= 0 && uiObjects[izlObject->parent].uiObject) ?
+             uiObjects[izlObject->parent].uiObject : loadedRoot;
+    @call parentObject::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID |
+                                       VOF_WINDOW_INVALID |
+                                       VOF_IMAGE_INVALID, VUM_NOW);
+    @call uiObject::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID |
+                                  VOF_WINDOW_INVALID |
+                                  VOF_IMAGE_INVALID, VUM_NOW);
+}
+
+/* BeRead holt den Inhalt eines Objekts fuer get: Text aus dem
+ * Textobjekt, Zahl aus dem Wertobjekt, gewaehlte Datei aus der
+ * Dateiauswahl. Rueckgabe 0 heisst: nichts zu lesen. */
+static int BeRead(void *userData, IzlInterp *interpreter, int objectIndex, char *resultBuffer, int resultMax)
+{
+    IzlObject *izlObject = izl_obj(interpreter, objectIndex);
+    optr uiObject = uiObjects[objectIndex].uiObject;
+    (void)userData;
+    DebugPrint("read");
+    if (!uiObject) return 0;
+    switch (izlObject->type) {
+    case IZL_O_TEXT: {
+        dword textSize = @call uiObject::MSG_VIS_TEXT_GET_TEXT_SIZE();
+        char *textBuffer = (char *)malloc((word)textSize + 1);
+        DebugPrint("read text");
+        if (!textBuffer) return 0;
+        @call uiObject::MSG_VIS_TEXT_GET_ALL_PTR(textBuffer);
+        textBuffer[textSize] = 0;
+        DebugPrint(textBuffer);
+        izl_strlcpy(resultBuffer, textBuffer, resultMax);
+        free(textBuffer);
+        return 1;
+    }
+    case IZL_O_VALUE: {
+        WWFixedAsDWord fixedValue = @call uiObject::MSG_GEN_VALUE_GET_VALUE();
+        double numberValue = (double)(sword)(fixedValue >> 16) + (double)(fixedValue & 0xffff) / 65536.0;
+        izl_num_to_str(numberValue, resultBuffer, -1, 0);
+        return 1;
+    }
+    case IZL_O_FILESEL: {
+        char folderPath[PATH_BUFFER_SIZE];
+        char fileName[FILE_LONGNAME_BUFFER_SIZE];
+        DiskHandle diskHandle;
+        fileName[0] = 0;
+        @call uiObject::MSG_GEN_FILE_SELECTOR_GET_SELECTION(fileName);
+        if (!@call uiObject::MSG_GEN_PATH_GET(folderPath, sizeof folderPath)) {
+            diskHandle = @call uiObject::MSG_GEN_PATH_GET_DISK_HANDLE();
+            FileSetCurrentPath(diskHandle, folderPath);
+        }
+        izl_strlcpy(resultBuffer, fileName, resultMax);
+        return 1;
+    }
+    }
+    return 0;
+}
+
+/* BeDraw zeichnet nicht sofort, sondern haengt den Befehl an
+ * die Liste des graphic-Objekts und setzt needsRedraw; gemalt wird
+ * beim Neuzeichnen (MSG_META_EXPOSED) und FlushRedraw. Ist die
+ * Liste voll (MAX_DRAW_OPS), faellt die aeltere Haelfte weg - ein
+ * Programm, das endlos zeichnet, soll nicht den Speicher
+ * fuellen. Farbe wird auf die 16 GEOS-Farben begrenzt (& 15). */
+static void BeDraw(void *userData, IzlInterp *interpreter, int objectIndex, int shape, int filled,
+                   int x, int y, int width, int height)
+{
+    IzlObject *izlObject = izl_obj(interpreter, objectIndex);
+    UiObjectState *graphicState = &uiObjects[objectIndex];
+    DrawCommand *drawOp;
+    (void)userData;
+    if (!graphicState->drawOps) {
+        graphicState->drawOps = (DrawCommand *)malloc(sizeof(DrawCommand) * MAX_DRAW_OPS);
+        if (!graphicState->drawOps) return;
+        graphicState->opCount = 0;
+    }
+    /* Flaeche ganz uebermalt: alte Befehle werden unsichtbar */
+    if (filled && shape == 1 && x <= 0 && y <= 0 &&
+        x + width >= (izlObject->pw > 0 ? izlObject->pw : 100) && y + height >= (izlObject->ph > 0 ? izlObject->ph : 100))
+        graphicState->opCount = 0;
+    if (graphicState->opCount >= MAX_DRAW_OPS) {
+        memmove(graphicState->drawOps, graphicState->drawOps + MAX_DRAW_OPS / 2, sizeof(DrawCommand) * (MAX_DRAW_OPS - MAX_DRAW_OPS / 2));
+        graphicState->opCount = MAX_DRAW_OPS - MAX_DRAW_OPS / 2;
+    }
+    drawOp = &graphicState->drawOps[graphicState->opCount++];
+    drawOp->shape = (byte)shape;
+    drawOp->filled = (byte)filled;
+    drawOp->color = (byte)((filled ? izlObject->fillcolor : izlObject->pencolor) & 15);
+    /* Die gerade eingestellte Strichstaerke gehoert zu diesem einen
+       Zeichenbefehl und wird mit ihm festgehalten. Das ist wichtig,
+       weil das Bild spaeter aus der Befehlsliste neu aufgebaut wird
+       (Fenster verdeckt, vergroessert oder maximiert): Stellte das
+       Programm pen_width danach um, wuerden ohne diese Kopie alle
+       alten Linien nachtraeglich die neue Staerke bekommen. Der Kern
+       begrenzt schon auf 1..255; hier wird der Wert nur noch sicher
+       in das Byte des DrawCommand gebracht. */
+    drawOp->penWidth = (byte)(izlObject->penw < 1 ? 1 : (izlObject->penw > 255 ? 255 : izlObject->penw));
+    drawOp->x = (sword)x; drawOp->y = (sword)y; drawOp->width = (sword)width; drawOp->height = (sword)height;
+    graphicState->needsRedraw = 1;
+}
+
+/* Ein einziger GEOS-Timer fuer alle Programm-Timer: Er tickt
+ * im 1/60-s-Takt an den Prozess (MSG_IZL_TICK), der die
+ * Restzeiten herunterzaehlt. StartTicker startet ihn nur, wenn
+ * er nicht schon laeuft; gestoppt wird er, wenn kein Timer
+ * mehr offen ist. */
+static void StartTicker(void)
+{
+    if (!tickerHandle)
+        tickerHandle = TimerStart(TIMER_EVENT_CONTINUAL,
+                              ConstructOptr(GeodeGetProcessHandle(), 0),
+                              1, MSG_IZL_TICK, 1, &tickerId);
+}
+
+static void StopTicker(void)
+{
+    if (tickerHandle) { TimerStop(tickerHandle, tickerId); tickerHandle = 0; }
+}
+
+/* BeTimer setzt die Restzeit eines Objekts (mindestens ein
+ * Tick) und sorgt dafuer, dass der Ticker laeuft. */
+static void BeTimer(void *userData, IzlInterp *interpreter, int objectIndex, long ticks)
+{
+    (void)userData; (void)interpreter;
+    uiObjects[objectIndex].timerTicks = ticks < 1 ? 1 : ticks;
+    StartTicker();
+}
+
+/* BePlay spielt die sechs Systemklaenge des Originals ueber
+ * UserStandardSound. WAV-Dateien kann diese Fassung nicht;
+ * statt still zu scheitern, steht das im Meldungsfenster. */
+static void BePlay(void *userData, const char *soundName, int isSystemSound)
+{
+    static const char *soundNames[] = { "error", "warning", "notify", "no_input",
+                                   "key_click", "alarm" };
+    static const StandardSoundType soundTypes[] = { SST_ERROR, SST_WARNING, SST_NOTIFY,
+                                   SST_NO_INPUT, SST_KEY_CLICK, SST_ALARM };
+    int i;
+    (void)userData;
+    if (isSystemSound) {
+        for (i = 0; i < 6; i++)
+            if (!izl_stricmp(soundNames[i], soundName)) { UserStandardSound(soundTypes[i]); return; }
+    }
+    {
+        char messageText[200];
+        izl_strlcpy(messageText, TEXT_NO_WAV, sizeof messageText);
+        izl_strlcpy(messageText + strlen(messageText), soundName, sizeof messageText - strlen(messageText));
+        LogAppend(messageText);
+    }
+}
+
+/* ---- Dateien ---- */
+
+/* Datei-Backend: Der Kern sieht nur undurchsichtige Zeiger und
+ * Fehlernummern; hier stecken GEOS-Dateihandles darin (als
+ * dword durch den Zeiger gereicht). BeFOpen legt eine fehlende
+ * Datei an, statt zu scheitern (wie das Original), und lehnt
+ * COM1..COM8 ehrlich ab: Serielle Schnittstellen sind noch
+ * nicht unterstuetzt, das steht auch im Meldungsfenster. */
+static void *BeFOpen(void *userData, const char *fileName, int *errorCode)
+{
+    FileHandle fileHandle;
+    (void)userData;
+    if ((fileName[0] == 'c' || fileName[0] == 'C') && (fileName[1] == 'o' || fileName[1] == 'O') &&
+        (fileName[2] == 'm' || fileName[2] == 'M') && fileName[3] >= '1' && fileName[3] <= '8') {
+        LogAppend(TEXT_NO_SERIAL);
+        *errorCode = 2;
+        return 0;
+    }
+    fileHandle = FileOpen(fileName, FILE_ACCESS_RW | FILE_DENY_NONE);
+    if (!fileHandle)
+        fileHandle = FileCreate(fileName, FILE_CREATE_NO_TRUNCATE | FCF_NATIVE |
+                        FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
+    *errorCode = fileHandle ? 0 : (int)ThreadGetError();
+    if (!fileHandle && !*errorCode) *errorCode = 2;
+    return fileHandle ? (void *)(dword)fileHandle : 0;
+}
+
+static void BeFClose(void *userData, void *fileHandle)
+{
+    (void)userData;
+    FileClose((FileHandle)(dword)fileHandle, FALSE);
+}
+
+/* BeFRead/BeFWrite/BeFSeek sind die direkten GEOS-Entsprechungen;
+ * whence 0/1/2 des Kerns wird auf Start/relativ/Ende abgebildet.
+ * Kopieren, Umbenennen, Loeschen und Ordnerwechsel ebenso;
+ * BeSetDir gibt den neuen aktuellen Ordner zurueck, damit der
+ * Kern curdir pflegen kann. Fehler kommen als Nummer zurueck,
+ * nicht als Dialog - das Programm entscheidet ueber error_code. */
+static long BeFRead(void *userData, void *fileHandle, void *buffer, long byteCount)
+{
+    (void)userData;
+    return (long)FileRead((FileHandle)(dword)fileHandle, buffer, (word)byteCount, FALSE);
+}
+
+static long BeFWrite(void *userData, void *fileHandle, const void *buffer, long byteCount)
+{
+    (void)userData;
+    return (long)FileWrite((FileHandle)(dword)fileHandle, (void *)buffer, (word)byteCount, FALSE);
+}
+
+static int BeFSeek(void *userData, void *fileHandle, long offset, int whence)
+{
+    (void)userData;
+    FilePos((FileHandle)(dword)fileHandle, offset,
+            whence == 0 ? FILE_POS_START : (whence == 1 ? FILE_POS_RELATIVE : FILE_POS_END));
+    return 0;
+}
+
+static int BeFCopy(void *userData, const char *sourceName, const char *destName)
+{
+    (void)userData;
+    return (int)FileCopy(sourceName, destName, 0, 0);
+}
+
+static int BeFRename(void *userData, const char *sourceName, const char *destName)
+{
+    (void)userData;
+    return (int)FileRename(sourceName, destName);
+}
+
+static int BeFDelete(void *userData, const char *fileName)
+{
+    (void)userData;
+    return (int)FileDelete(fileName);
+}
+
+static int BeSetDir(void *userData, const char *folderPath, char *resultPath, int resultMax)
+{
+    (void)userData;
+    DebugPrint("setdir in");
+    if (folderPath && *folderPath && !FileSetCurrentPath(0, folderPath)) return 3;
+    resultPath[0] = 0;
+    DebugPrint("setdir get");
+    FileGetCurrentPath(resultPath, (word)resultMax);
+    DebugPrint("setdir resultPath");
+    return 0;
+}
+
+/* BeNow liefert die Zeit als Sekunden seit dem 1.1.1900
+ * (Seriennummer des Kerns mal 86400 plus Tageszeit), dieselbe
+ * Zaehlung wie im Host, damit now() ueberall gleich rechnet. */
+static double BeNow(void *userData)
+{
+    TimerDateAndTime dateTime;
+    (void)userData;
+    TimerGetDateAndTime(&dateTime);
+    return (izl_date_serial((long)dateTime.TDAT_year, dateTime.TDAT_month, dateTime.TDAT_day) - 1.0) * 86400.0
+           + dateTime.TDAT_hours * 3600.0 + dateTime.TDAT_minutes * 60.0 + dateTime.TDAT_seconds;
+}
+
+#pragma code_seg()
+
+/***********************************************************************
+ *              Programm laden und entladen
+ ***********************************************************************/
+
+/* FlushRedraw malt alle graphic-Objekte mit needsRedraw-Wunsch neu;
+ * gerufen nach einem Programmlauf, damit viele Zeichenbefehle
+ * zu einem Neuzeichnen zusammenfallen statt einzeln zu flackern. */
+static void FlushRedraw(void)
+{
+    int i, objectCount;
+    if (!loadedInterpreter) return;
+    objectCount = izl_obj_count(loadedInterpreter);
+    for (i = 0; i < objectCount; i++)
+        if (uiObjects[i].needsRedraw && uiObjects[i].uiObject) {
+            uiObjects[i].needsRedraw = 0;
+            @send uiObjects[i].uiObject::MSG_GEN_VIEW_REDRAW_CONTENT();
+        }
+}
+
+/* ShowWelcome zeigt oder versteckt den Begruessungstext, der
+ * im Fenster steht, solange kein Programm geladen ist. */
+static void ShowWelcome(Boolean showIt)
+{
+    if (showIt) {
+        @call IzlWelcome::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    } else
+        @call IzlWelcome::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* Nach einem Neustart aus dem Zustand (state file) koennen noch Objekte
+   eines frueheren Programms im Fenster haengen, zu denen es keinen
+   Interpreter mehr gibt. Alles entfernen, was nicht zum Grundfenster gehoert. */
+static void RemoveStaleChildren(void)
+{
+    static MemHandle freedHandles[8];
+    int freedCount = 0, i, k, passNumber;
+    for (passNumber = 0; passNumber < 2; passNumber++) {
+        optr parentObject = passNumber ? @IzlPrimary : @IzlContent;
+        word childCount = @call parentObject::MSG_GEN_COUNT_CHILDREN();
+        for (i = (int)childCount - 1; i >= 0; i--) {
+            optr childObject = @call parentObject::MSG_GEN_FIND_CHILD_AT_POSITION((word)i);
+            MemHandle childHandle;
+            /* Alles aus der eigenen Interface-Ressource (Menue, Dialoge,
+               Willkommenstext ...) bleibt. Nur Kopien von ProgResource und
+               Vorlagen aus einer gespeicherten Sitzung sind "Reste". */
+            if (OptrToHandle(childObject) == OptrToHandle(@IzlPrimary)) continue;
+            if (progBlock && OptrToHandle(childObject) == progBlock) continue;
+            DebugPrint("stale child removed");
+            @call childObject::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+            @call parentObject::MSG_GEN_REMOVE_CHILD(childObject, 0);
+            childHandle = OptrToHandle(childObject);
+            for (k = 0; k < freedCount; k++) if (freedHandles[k] == childHandle) break;
+            if (k == freedCount && freedCount < 8) {
+                freedHandles[freedCount++] = childHandle;
+                @send childObject::MSG_META_BLOCK_FREE();
+            }
+        }
+    }
+}
+
+/* UnloadProgram raeumt ein geladenes Programm vollstaendig ab:
+ * Ticker aus, Interpreter frei, Zeichenlisten frei und
+ * uiObjects genullt, dann Wurzel und Menue aus dem Fenster nehmen
+ * und den duplizierten Block freigeben. Erst danach darf ein
+ * neues Programm geladen werden; LoadProgram ruft es immer
+ * zuerst, auch beim Neustart desselben Programms. */
+static void UnloadProgram(void)
+{
+    int i;
+    StopTicker();
+    if (loadedInterpreter) { izl_free(loadedInterpreter); loadedInterpreter = 0; }
+    if (uiObjects) {
+        for (i = 0; i < IZL_MAX_OBJS; i++) if (uiObjects[i].drawOps) free(uiObjects[i].drawOps);
+        memset(uiObjects, 0, sizeof(UiObjectState) * IZL_MAX_OBJS);
+    }
+    if (progBlock) {
+        @call loadedRoot::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call IzlContent::MSG_GEN_REMOVE_CHILD(loadedRoot, 0);
+        @call loadedMenu::MSG_GEN_SET_NOT_USABLE(VUM_NOW);
+        @call IzlPrimary::MSG_GEN_REMOVE_CHILD(loadedMenu, 0);
+        @send loadedRoot::MSG_META_BLOCK_FREE();
+        progBlock = 0;
+    }
+    progMenuItems = 0;
+}
+
+
+/***********************************************************************
+ *              Programmdateien: UTF-8 oder DOS-Codepage?
+ *
+ *  Der Text-Editor von FreeGEOS (und schon IZL 2.0) schreibt
+ *  IZL-Programme als DOS-Textdateien in der Codepage des Systems
+ *  (bei uns CP850). Wer ein Programm dagegen am Windows- oder
+ *  Linux-Rechner schreibt, bekommt heute fast immer UTF-8: Dort
+ *  belegt ein Umlaut zwei Bytes, und der alte Weg ueber
+ *  LocalDosToGeos machte aus jedem der beiden Bytes ein "?" -
+ *  aus "anzuenden" mit ue wurde "anz??nden".
+ *
+ *  Darum entscheidet LoadProgram jetzt beim Laden:
+ *  Ist die ganze Datei gueltiges UTF-8 (eine BOM am Anfang, wie
+ *  sie der Windows-Editor gern schreibt, wird uebersprungen),
+ *  wird sie hier in den GEOS-Zeichensatz umgesetzt. Sonst bleibt
+ *  alles wie bisher: LocalDosToGeos fuer die DOS-Codepage, damit
+ *  die im GEOS-Editor geschriebenen Dateien weiter funktionieren.
+ *  Der Linux-Host (host/izlhost.c) macht es schon genauso.
+ ***********************************************************************/
+
+/* Die obere Haelfte des GEOS-Zeichensatzes als Unicode-Zeichen:
+   Byte 128 entspricht dem ersten Eintrag, Byte 255 dem letzten.
+   Dieselbe Tabelle steht im Host (host/izlhost.c). */
+static const word IzlGeosHigh[128] = {
+    0xC4,0xC5,0xC7,0xC9,0xD1,0xD6,0xDC,0xE1,0xE0,0xE2,0xE4,0xE3,0xE5,0xE7,0xE9,0xE8,
+    0xEA,0xEB,0xED,0xEC,0xEE,0xEF,0xF1,0xF3,0xF2,0xF4,0xF6,0xF5,0xFA,0xF9,0xFB,0xFC,
+    0x2020,0xB0,0xA2,0xA3,0xA7,0x2022,0xB6,0xDF,0xAE,0xA9,0x2122,0xB4,0xA8,0x2260,0xC6,0xD8,
+    0x221E,0xB1,0x2264,0x2265,0xA5,0xB5,0x2202,0x2211,0x220F,0x3C0,0x222B,0xAA,0xBA,0x3A9,0xE6,0xF8,
+    0xBF,0xA1,0xAC,0x221A,0x192,0x2248,0x2206,0xAB,0xBB,0x2026,0xA0,0xC0,0xC3,0xD5,0x152,0x153,
+    0x2013,0x2014,0x201C,0x201D,0x2018,0x2019,0xF7,0x25CA,0xFF,0x178,0x2044,0x20AC,0x2039,0x203A,0xFB01,0xFB02,
+    0x2021,0xB7,0x201A,0x201E,0x2030,0xC2,0xCA,0xC1,0xCB,0xC8,0xCD,0xCE,0xCF,0xCC,0xD3,0xD4,
+    0xF8FF,0xD2,0xDA,0xDB,0xD9,0x131,0x2C6,0x2DC,0xAF,0x2D8,0x2D9,0x2DA,0xB8,0x2DD,0x2DB,0x2C7
+};
+
+/* Laenge einer UTF-8-Folge am Anfang von r (2, 3 oder 4), oder 0,
+   wenn dort keine gueltige Folge steht. Geprueft wird streng:
+   Folgebytes muessen 10xxxxxx sein, ueberlange Formen und
+   Zeichen oberhalb von U+10FFFF sind ungueltig. So faellt eine
+   CP850-Datei mit Umlauten sicher nicht als "UTF-8" durch. */
+static int Utf8SeqLen(const unsigned char *readPtr, const unsigned char *endPtr)
+{
+    unsigned long codePoint;
+    int seqLength, i;
+    if (readPtr >= endPtr) return 0;
+    if (*readPtr >= 0xC2 && *readPtr <= 0xDF)      { seqLength = 2; codePoint = *readPtr & 0x1F; }
+    else if (*readPtr >= 0xE0 && *readPtr <= 0xEF) { seqLength = 3; codePoint = *readPtr & 0x0F; }
+    else if (*readPtr >= 0xF0 && *readPtr <= 0xF4) { seqLength = 4; codePoint = *readPtr & 0x07; }
+    else return 0;
+    if (readPtr + seqLength > endPtr) return 0;
+    for (i = 1; i < seqLength; i++) {
+        if ((readPtr[i] & 0xC0) != 0x80) return 0;
+        codePoint = (codePoint << 6) | (readPtr[i] & 0x3F);
+    }
+    if (seqLength == 3 && codePoint < 0x800) return 0;              /* ueberlang */
+    if (seqLength == 4 && (codePoint < 0x10000L || codePoint > 0x10FFFFL)) return 0;
+    if (codePoint >= 0xD800 && codePoint <= 0xDFFF) return 0;       /* Surrogate */
+    return seqLength;
+}
+
+/* Prueft, ob der Puffer gueltiges UTF-8 ist, und setzt ihn dann
+   an Ort und Stelle in den GEOS-Zeichensatz um. Das Ergebnis ist
+   nie laenger als die Vorlage (aus 2-4 Bytes wird 1 Byte), der
+   Puffer bleibt also gross genug. Zeichen, die GEOS nicht kennt,
+   werden zu "?". Rueckgabe: TRUE, wenn es UTF-8 war (dann ist
+   der Text fertig umgesetzt), FALSE fuer den DOS-Weg. Eine BOM
+   am Anfang zaehlt als UTF-8 und wird weggelassen. */
+static Boolean ConvertUtf8ToGeos(char *sourceText, word sourceSize)
+{
+    unsigned char *readPtr = (unsigned char *)sourceText;
+    unsigned char *endPtr = readPtr + sourceSize;
+    unsigned char *writePtr;
+    int foundUtf8 = 0;
+
+    /* Schritt 1: BOM erkennen und ueberspringen */
+    if (sourceSize >= 3 && readPtr[0] == 0xEF && readPtr[1] == 0xBB && readPtr[2] == 0xBF) {
+        readPtr += 3;
+        foundUtf8 = 1;
+    }
+    /* Schritt 2: die ganze Datei pruefen, noch nichts veraendern.
+       Ein einziges ungueltiges Byte bedeutet: kein UTF-8, also
+       DOS-Codepage - dann bleibt der Puffer unangetastet. */
+    {
+        unsigned char *scanPtr = readPtr;
+        while (scanPtr < endPtr) {
+            int seqLength;
+            if (*scanPtr < 0x80) { scanPtr++; continue; }
+            seqLength = Utf8SeqLen(scanPtr, endPtr);
+            if (!seqLength) return FALSE;
+            foundUtf8 = 1;
+            scanPtr += seqLength;
+        }
+    }
+    if (!foundUtf8) return FALSE;    /* reines ASCII: DOS-Weg ist gleichwertig */
+
+    /* Schritt 3: umsetzen. writePtr bleibt immer hinter readPtr zurueck oder
+       gleichauf, darum geht das an Ort und Stelle. */
+    writePtr = (unsigned char *)sourceText;
+    while (readPtr < endPtr) {
+        unsigned long codePoint;
+        int seqLength, i;
+        if (*readPtr < 0x80) { *writePtr++ = *readPtr++; continue; }
+        seqLength = Utf8SeqLen(readPtr, endPtr);
+        codePoint = *readPtr & (seqLength == 2 ? 0x1F : (seqLength == 3 ? 0x0F : 0x07));
+        for (i = 1; i < seqLength; i++) codePoint = (codePoint << 6) | (readPtr[i] & 0x3F);
+        readPtr += seqLength;
+        if (codePoint == 0xFEFF) continue;          /* BOM mittendrin: weg */
+        for (i = 0; i < 128; i++)
+            if (IzlGeosHigh[i] == (word)codePoint && codePoint <= 0xFFFFL) break;
+        *writePtr++ = (unsigned char)(i < 128 ? 128 + i : '?');
+    }
+    *writePtr = 0;
+    return TRUE;
+}
+
+/* Alte Token-Datei (.IZT) von IZL 2.0: ein Abzug der internen
+   Speicherbloecke (LMem-Heap mit Chunk-Tabelle, Ausdruecke als
+   Text mit Namens-Bytes, Listen fuer Funktionen, Symbole, Objekte
+   und Objektangaben; Format in docs/IZT-FORMAT.md). Erkannt wird
+   am Inhalt (izl_izt_is prueft Kopfform und Listen), die Endung
+   .IZT zaehlt mit, damit eine kaputte Token-Datei eine klare
+   Meldung gibt statt als Quelltext missverstanden zu werden.
+   Die Datei wird in Quelltext zurueckuebersetzt
+   (izl_izt_decompile) und laeuft dann ueber den normalen Kern. */
+/* HasIztExtension prueft nur die Endung; erkannt wird eine
+ * .IZT zusaetzlich am Inhalt (izl_izt_is), damit auch eine
+ * umbenannte Token-Datei laeuft. */
+static Boolean HasIztExtension(const char *fileName)
+{
+    const char *dotPtr = 0;
+    int i;
+    for (i = 0; fileName[i]; i++) if (fileName[i] == '.') dotPtr = fileName + i;
+    return dotPtr && (dotPtr[1] == 'I' || dotPtr[1] == 'i') &&
+           (dotPtr[2] == 'Z' || dotPtr[2] == 'z') &&
+           (dotPtr[3] == 'T' || dotPtr[3] == 't') && !dotPtr[4];
+}
+
+/* LoadProgram ist der eine Ladeweg fuer Oeffnen, Neustart,
+ * Autostart und Doppelklick: altes Programm entladen, Datei
+ * lesen (Grenze 60000 Byte, ehrlich gemeldet statt abgeschnitten),
+ * .IZT in Quelltext zurueckuebersetzen oder Zeichensatz
+ * entscheiden (UTF-8 oder DOS-Codepage, siehe oben), Kern
+ * anlegen und laden, Objekte aufbauen und das Programm starten.
+ * Schlaegt etwas fehl, bleibt der Begruessungstext stehen und
+ * die Meldung sagt, was war. */
+static void LoadProgram(DiskHandle diskHandle, const char *folderPath, const char *fileName)
+{
+    static IzlBackend backend;
+    FileHandle fileHandle;
+    dword fileSize;
+    char *sourceText;
+
+    DebugPrint("load start"); DebugPrint(folderPath); DebugPrint(fileName);
+    UnloadProgram();
+    DebugPrint("unloaded");
+    if (!uiObjects) {
+        uiObjects = (UiObjectState *)malloc(sizeof(UiObjectState) * IZL_MAX_OBJS);
+        if (!uiObjects) return;
+        memset(uiObjects, 0, sizeof(UiObjectState) * IZL_MAX_OBJS);
+    }
+    if (folderPath != progPath) izl_strlcpy(progPath, folderPath, sizeof progPath);
+    if (fileName != progFile) izl_strlcpy(progFile, fileName, sizeof progFile);
+    progDisk = diskHandle;
+
+    /* Programmordner wird aktueller Ordner (Dateien des Programms) */
+    FileSetCurrentPath(diskHandle, progPath);
+    DebugPrint("setpath done");
+    fileHandle = FileOpen(progFile, FILE_ACCESS_R | FILE_DENY_W);
+    DebugPrint(fileHandle ? "opened" : "open failed");
+    if (!fileHandle) { ShowError(TEXT_READ_ERROR); ShowWelcome(TRUE); return; }
+    fileSize = FileSize(fileHandle);
+    if (fileSize > 60000L) {
+        /* Nicht still abschneiden: Eine zu grosse Programm- oder
+           Token-Datei wuerde sonst mit einem unverstaendlichen
+           Fehler abbrechen (Bernds abbrechende .IZT). */
+        FileClose(fileHandle, FALSE);
+        ShowError(TEXT_TOO_BIG);
+        ShowWelcome(TRUE);
+        return;
+    }
+    sourceText = (char *)malloc((word)fileSize + 1);
+    if (!sourceText) { FileClose(fileHandle, FALSE); ShowError(TEXT_READ_ERROR); return; }
+    FileRead(fileHandle, sourceText, (word)fileSize, FALSE);
+    sourceText[fileSize] = 0;
+    FileClose(fileHandle, FALSE);
+    /* Alte Token-Datei (.IZT)? Dann in Quelltext zurueckuebersetzen;
+       der steht schon im GEOS-Zeichensatz und braucht keine
+       Zeichensatz-Umsetzung mehr. Kaputt gibt eine klare Meldung. */
+    if (HasIztExtension(fileName) || izl_izt_is((unsigned char *)sourceText, (long)fileSize)) {
+        char errorText[300];
+        char *decompiledText = izl_izt_decompile((unsigned char *)sourceText, (long)fileSize,
+#ifdef IZL_EN
+                                         FALSE,
+#else
+                                         TRUE,
+#endif
+                                         errorText, sizeof errorText);
+        free(sourceText);
+        if (!decompiledText) {
+            ShowError(errorText[0] ? errorText : TEXT_READ_ERROR);
+            ShowWelcome(TRUE);
+            return;
+        }
+        sourceText = decompiledText;
+        fileSize = (dword)strlen(sourceText);
+    } else
+    /* Zeichensatz der Programmdatei: Gueltiges UTF-8 (vom Windows-
+       oder Linux-Rechner, BOM erlaubt) wird direkt in den GEOS-
+       Zeichensatz umgesetzt. Alles andere ist eine DOS-Textdatei,
+       wie sie der Text-Editor schreibt, und geht den alten Weg
+       ueber LocalDosToGeos (siehe ConvertUtf8ToGeos oben). */
+    if (fileSize && !ConvertUtf8ToGeos(sourceText, (word)fileSize))
+        LocalDosToGeos(sourceText, (word)fileSize, '?');
+
+    DebugPrint("read ok");
+    /* Der neue Block muss vom UI-Thread bedient werden, wie seine Eltern
+       (sonst laufen Teile des Objektbaums im Prozess-Thread: KR-09). */
+    progBlock = ObjDuplicateResource(OptrToHandle(@ProgRoot), 0,
+                  (ThreadHandle)MemGetInfo(OptrToHandle(@IzlContent), MGIT_EXEC_THREAD));
+    loadedRoot = ConstructOptr(progBlock, OptrToChunk(@ProgRoot));
+    loadedMenu = ConstructOptr(progBlock, OptrToChunk(@ProgMenu));
+    @call IzlContent::MSG_GEN_ADD_CHILD(loadedRoot, CCO_LAST);
+    @call IzlPrimary::MSG_GEN_ADD_CHILD(loadedMenu, CCO_LAST);
+    DebugPrint("tree added");
+    ShowWelcome(FALSE);
+
+    memset(&backend, 0, sizeof backend);
+    backend.message = BeMessage; backend.create = BeCreate; backend.update = BeUpdate;
+    backend.visible = BeVisible; backend.moveobj = BeMove; backend.readobj = BeRead;
+    backend.draw = BeDraw; backend.timer = BeTimer; backend.play = BePlay;
+    backend.fopen_ = BeFOpen; backend.fclose_ = BeFClose; backend.fread_ = BeFRead;
+    backend.fwrite_ = BeFWrite; backend.fseek_ = BeFSeek; backend.fcopy = BeFCopy;
+    backend.frename = BeFRename; backend.fdelete = BeFDelete; backend.setdir = BeSetDir;
+    backend.now = BeNow;
+
+    loadedInterpreter = izl_new(&backend, LOCALE);
+    if (!loadedInterpreter) { free(sourceText); UnloadProgram(); ShowWelcome(TRUE); return; }
+#ifdef IZL_DEBUG
+    traceOn = 1;
+#endif
+    izl_set_trace(loadedInterpreter, traceOn);
+    DebugPrint("izl_new ok");
+    if (izl_load(loadedInterpreter, sourceText, progFile)) {
+        free(sourceText);
+        UnloadProgram();
+        ShowWelcome(TRUE);
+        return;
+    }
+    free(sourceText);
+    DebugPrint("loaded");
+    @call loadedRoot::MSG_GEN_SET_USABLE(VUM_NOW);
+    if (progMenuItems) @call loadedMenu::MSG_GEN_SET_USABLE(VUM_NOW);
+    @send IzlPrimary::MSG_GEN_RESET_TO_INITIAL_SIZE(VUM_DELAYED_VIA_UI_QUEUE);
+    DebugPrint("usable");
+    izl_start(loadedInterpreter);
+    DebugPrint("started");
+    FlushRedraw();
+}
+
+/* "C:\IZL\TEST.IZL" in Ordner und Name zerlegen und laden */
+static void LoadFullPath(DiskHandle diskHandle, char *fullPath)
+{
+    char *scanPtr, *fileName = fullPath;
+    for (scanPtr = fullPath; *scanPtr; scanPtr++) if (*scanPtr == '\\') fileName = scanPtr + 1;
+    if (fileName != fullPath) {
+        fileName[-1] = 0;
+        LoadProgram(diskHandle, fullPath[0] ? fullPath : "\\", fileName);
+    } else
+        LoadProgram(diskHandle, ".", fileName);
+}
+
+/***********************************************************************
+ *              Methoden
+ ***********************************************************************/
+
+/* Beim Oeffnen der Anwendung: Startordner der Dateiauswahl aus
+ * der INI ([IZL] IZL_DIR), eine uebergebene Datendatei
+ * (Doppelklick im GeoManager) oder autostart aus der INI
+ * laden - aber erst, wenn die Anwendung ganz gestartet ist
+ * (MSG_IZL_LOAD_PENDING), sonst haengen die Programmobjekte an
+ * einem noch nicht fertigen Fenster. */
+@method IzlProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
+{
+    char iniBuffer[PATH_BUFFER_SIZE];
+    word iniSize;
+    AppLaunchBlock *appLaunch;
+
+    @callsuper();
+    DebugPrint("open app");
+    RemoveStaleChildren();
+    @call IzlWelcome::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+
+    /* [IZL] IZL_DIR = Startordner der Dateiauswahl */
+    if (!InitFileReadStringBuffer("IZL", "IZL_DIR", iniBuffer, sizeof iniBuffer, &iniSize) && iniSize)
+        @call IzlOpenSel::MSG_GEN_PATH_SET(iniBuffer, 0);
+
+    /* Doppelklick auf eine .IZL-Datei im GeoManager */
+    if ((attachFlags & AAF_DATA_FILE_PASSED) && launchBlock) {
+        appLaunch = (AppLaunchBlock *)MemLock(launchBlock);
+        if (appLaunch->ALB_dataFile[0]) {
+            izl_strlcpy(progPath, appLaunch->ALB_path, sizeof progPath);
+            izl_strlcpy(progFile, appLaunch->ALB_dataFile, sizeof progFile);
+            progDisk = appLaunch->ALB_diskHandle;
+            MemUnlock(launchBlock);
+            /* erst laden, wenn die Anwendung ganz gestartet ist */
+            @send, forceQueue process::MSG_IZL_LOAD_PENDING();
+            return;
+        }
+        MemUnlock(launchBlock);
+    }
+#ifdef IZL_DEBUG
+    @send, forceQueue process::MSG_IZL_TESTOPEN();
+#endif
+    /* [IZL] autostart = C:\PFAD\PROG.IZL (z.B. fuer Vorfuehrungen) */
+    if (!InitFileReadStringBuffer("IZL", "autostart", iniBuffer, sizeof iniBuffer, &iniSize) && iniSize) {
+        char *scanPtr, *fileName = iniBuffer;
+        for (scanPtr = iniBuffer; *scanPtr; scanPtr++) if (*scanPtr == '\\') fileName = scanPtr + 1;
+        izl_strlcpy(progFile, fileName, sizeof progFile);
+        if (fileName != iniBuffer) fileName[-1] = 0;
+        izl_strlcpy(progPath, iniBuffer, sizeof progPath);
+        progDisk = 0;
+        @send, forceQueue process::MSG_IZL_LOAD_PENDING();
+    }
+}
+
+#ifdef IZL_DEBUG
+/* Testskript (nur Testfassung): [IZL] script = C:\PFAD\X.SCR
+   Zeilen: "type NAME TEXT" oder "click NAME" oder "click NAME[i]" */
+static void RunScript(void)
+{
+    char scriptPath[PATH_BUFFER_SIZE], *scriptText, *lineText, *nextLine;
+    word iniSize;
+    FileHandle fileHandle;
+    dword scriptSize;
+    if (InitFileReadStringBuffer("IZL", "script", scriptPath, sizeof scriptPath, &iniSize) || !iniSize) return;
+    fileHandle = FileOpen(scriptPath, FILE_ACCESS_R | FILE_DENY_NONE);
+    if (!fileHandle) { DebugPrint("script open failed"); return; }
+    scriptSize = FileSize(fileHandle);
+    scriptText = (char *)malloc((word)scriptSize + 1);
+    FileRead(fileHandle, scriptText, (word)scriptSize, FALSE);
+    scriptText[scriptSize] = 0;
+    FileClose(fileHandle, FALSE);
+    for (lineText = scriptText; lineText && *lineText && loadedInterpreter; lineText = nextLine) {
+        char objectName[40], *scanPtr, *restText;
+        int objectIndex = -1, nameLength = 0, objectNumber;
+        nextLine = lineText;
+        while (*nextLine && *nextLine != '\r' && *nextLine != '\n') nextLine++;
+        while (*nextLine == '\r' || *nextLine == '\n') *nextLine++ = 0;
+        DebugPrint(lineText);
+        if (!strcmp(lineText, "about")) {
+            @send, forceQueue IzlAboutDialog::MSG_GEN_INTERACTION_INITIATE();
+            continue;
+        }
+        if (!strcmp(lineText, "close")) {
+            @send, forceQueue IzlAboutDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+            continue;
+        }
+        if (!strcmp(lineText, "saveizt")) {
+            @send, forceQueue process::MSG_IZL_SAVE_IZT();
+            continue;
+        }
+        if (!strcmp(lineText, "newdlg")) {         /* nur den Dialog zeigen */
+            @send, forceQueue IzlNewDialog::MSG_GEN_INTERACTION_INITIATE();
+            continue;
+        }
+        if (!strncmp(lineText, "new ", 4)) {       /* Datei > Neues Programm */
+            @call IzlNewName::MSG_VIS_TEXT_REPLACE_ALL_PTR(lineText + 4, 0);
+            @send, forceQueue process::MSG_IZL_NEW_CREATE();
+            continue;
+        }
+        if (!strncmp(lineText, "wait ", 5)) {
+            TimerSleep(atoi(lineText + 5));
+            continue;
+        }
+        scanPtr = lineText;
+        while (*scanPtr && *scanPtr != ' ') scanPtr++;
+        if (*scanPtr) *scanPtr++ = 0;
+        restText = scanPtr;
+        while (*restText && *restText != ' ' && nameLength < 39) {
+            if (*restText == '[') { objectIndex = atoi(restText + 1); while (*restText && *restText != ' ') restText++; break; }
+            objectName[nameLength++] = *restText++;
+        }
+        objectName[nameLength] = 0;
+        if (*restText == ' ') restText++;
+        objectNumber = izl_find_obj(loadedInterpreter, objectName, objectIndex);
+        if (objectNumber < 0 || !uiObjects[objectNumber].uiObject) { DebugPrint("  no such object"); continue; }
+        if (!strcmp(lineText, "type")) {
+            if (izl_obj(loadedInterpreter, objectNumber)->type == IZL_O_VALUE) {
+                double numberValue = 0;
+                izl_str_to_num(restText, &numberValue, LOCALE);
+                SetValue(uiObjects[objectNumber].uiObject, numberValue);
+            } else
+                @call uiObjects[objectNumber].uiObject::MSG_VIS_TEXT_REPLACE_ALL_PTR(restText, 0);
+        } else if (!strcmp(lineText, "click")) {
+            izl_invoke(loadedInterpreter, objectNumber);
+            FlushRedraw();
+        }
+    }
+    free(scriptText);
+}
+#else
+#define RunScript()
+#endif
+
+/* Testfassung: [IZL] testopen = C:\PFAD\PROG.IZL waehlt die Datei in der
+   Dateiauswahl aus und oeffnet sie wie der Knopf "Oeffnen" */
+@method IzlProcessClass, MSG_IZL_TESTOPEN
+{
+#ifdef IZL_DEBUG
+    char iniBuffer[PATH_BUFFER_SIZE];
+    word iniSize;
+    if (InitFileReadStringBuffer("IZL", "testopen", iniBuffer, sizeof iniBuffer, &iniSize) || !iniSize) return;
+    DebugPrint("testopen"); DebugPrint(iniBuffer);
+    @call IzlOpenDialog::MSG_GEN_INTERACTION_INITIATE();
+    @call IzlOpenSel::MSG_GEN_FILE_SELECTOR_SET_FULL_SELECTION_PATH(iniBuffer, 0);
+    DebugPrint("selected");
+    @call IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+    @call process::MSG_IZL_OPEN_SELECTED();
+    DebugPrint("testopen done");
+    if (!InitFileReadStringBuffer("IZL", "testshutdown", iniBuffer, sizeof iniBuffer, &iniSize) && iniSize) {
+        DebugPrint("shutdown");
+        SysShutdown(SST_CLEAN_FORCED);
+    }
+#endif
+}
+
+/* Das vorgemerkte Programm jetzt wirklich laden (siehe oben). */
+@method IzlProcessClass, MSG_IZL_LOAD_PENDING
+{
+    if (progFile[0]) LoadProgram(progDisk, progPath, progFile);
+    RunScript();
+}
+
+/* Beim Schliessen: Programm entladen und die einmal angelegte
+ * uiObjects-Tabelle freigeben. */
+@method IzlProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
+{
+    UnloadProgram();
+    if (uiObjects) { free(uiObjects); uiObjects = 0; }
+    return @callsuper();
+}
+
+/* Ein Knopf oder Menuepunkt des Programms wurde ausgeloest:
+ * Der Kern laeuft die zugehoerige Funktion, danach werden die
+ * Zeichenflaechen aufgefrischt. */
+@method IzlProcessClass, MSG_IZL_INVOKE
+{
+    if (!loadedInterpreter) return;
+    izl_invoke(loadedInterpreter, (int)obj);
+    FlushRedraw();
+}
+
+/* Ein Ticker-Schritt: alle offenen Programm-Timer um eins
+ * herunterzaehlen und abgelaufene dem Kern melden. Laeuft der
+ * Kern dabei (Timer-Funktion), kann er neue Timer setzen;
+ * darum wird erst nach dem Durchlauf geprueft, ob noch einer
+ * offen ist, sonst stoppt der Ticker. */
+@method IzlProcessClass, MSG_IZL_TICK
+{
+    int i, objectCount, timerRunning = 0;
+    if (!loadedInterpreter) { StopTicker(); return; }
+    objectCount = izl_obj_count(loadedInterpreter);
+    for (i = 0; i < objectCount && loadedInterpreter; i++) {
+        if (uiObjects[i].timerTicks > 0) {
+            if (--uiObjects[i].timerTicks == 0) izl_timer_fired(loadedInterpreter, i);
+            else timerRunning = 1;
+        }
+    }
+    for (i = 0; i < objectCount; i++) if (uiObjects[i].timerTicks > 0) timerRunning = 1;
+    if (!timerRunning) StopTicker();
+    FlushRedraw();
+}
+
+/* Dateiauswahl: Nur eine echte Datei (kein Ordner) wird
+ * geladen; OPEN_SELECTED ist der OK-Knopf, OPEN_NOTIFY der
+ * Doppelklick in der Liste. Beide enden in LoadProgram. */
+@method IzlProcessClass, MSG_IZL_OPEN_SELECTED
+{
+    char fullPath[PATH_BUFFER_SIZE + FILE_LONGNAME_BUFFER_SIZE];
+    dword selectionResult = @call IzlOpenSel::MSG_GEN_FILE_SELECTOR_GET_FULL_SELECTION_PATH(fullPath);
+    word entryFlags = GFS_GET_ENTRY_FLAGS(selectionResult);
+    DebugPrint("open selected"); DebugPrint(fullPath);
+    if (GFS_GET_ENTRY_TYPE(entryFlags) != GFSET_FILE) return;
+    LoadFullPath(GFS_GET_FULL_SELECTION_PATH_DISK_HANDLE(selectionResult), fullPath);
+}
+
+@method IzlProcessClass, MSG_IZL_OPEN_NOTIFY
+{
+    if ((flags & GFSEF_OPEN) && GFS_GET_ENTRY_TYPE(flags) == GFSET_FILE) {
+        @call IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        @call process::MSG_IZL_OPEN_SELECTED();
+    }
+}
+
+/* Datei im Text-Editor (TEDIT.GEO, Token "TeEd") oeffnen. IACP startet
+   den Editor bei Bedarf und uebergibt ihm die Datei im AppLaunchBlock;
+   laeuft er schon, oeffnet er sie dort als weiteres Dokument. */
+static Boolean OpenInEditor(DiskHandle diskHandle, const char *folderPath, const char *fileName)
+{
+    GeodeToken editorToken = { { 'T', 'e', 'E', 'd' }, MANUFACTURER_ID_GEOWORKS };
+    MemHandle launchHandle;
+    AppLaunchBlock *launchBlockPtr;
+    IACPConnection connection;
+    word connectCount;
+
+    launchHandle = IACPCreateDefaultLaunchBlock(MSG_GEN_PROCESS_OPEN_APPLICATION);
+    if (!launchHandle) return FALSE;
+    launchBlockPtr = (AppLaunchBlock *)MemLock(launchHandle);
+    launchBlockPtr->ALB_diskHandle = diskHandle;
+    strcpy(launchBlockPtr->ALB_path, folderPath);
+    strcpy(launchBlockPtr->ALB_dataFile, fileName);
+    MemUnlock(launchHandle);
+    connection = IACPConnect(&editorToken, IACPCF_FIRST_ONLY | IACPSM_USER_INTERACTIBLE,
+                      launchHandle, NullOptr, &connectCount);
+    if (connection == IACP_NO_CONNECTION) return FALSE;
+    IACPShutdown(connection, NullOptr);
+    return TRUE;
+}
+
+/* "Anlegen" im Dialog Neues Programm */
+@method IzlProcessClass, MSG_IZL_NEW_CREATE
+{
+    char enteredName[16], fileName[16], *templateBuffer;
+    FileHandle fileHandle;
+    word templateLength, i, nameLength = 0;
+
+    /* Namen holen, Leerzeichen weglassen, in Grossbuchstaben (DOS-Stil) */
+    @call IzlNewName::MSG_VIS_TEXT_GET_ALL_PTR(enteredName);
+    for (i = 0; enteredName[i] && nameLength < 8; i++) {
+        char nameChar = enteredName[i];
+        if (nameChar == ' ' || nameChar == '.') continue;
+        if (nameChar >= 'a' && nameChar <= 'z') nameChar -= 'a' - 'A';
+        fileName[nameLength++] = nameChar;
+    }
+    fileName[nameLength] = 0;
+    if (!nameLength) { ShowError(TEXT_NEW_NAME); return; }
+    strcat(fileName, ".IZL");
+
+    /* Ordner DOCUMENT\IZL-APPS anlegen (Fehler "gibt es schon" egal) */
+    FileSetStandardPath(SP_DOCUMENT);
+    FileCreateDir(NEW_PROGRAM_FOLDER);
+    if (!FileSetCurrentPath(SP_DOCUMENT, NEW_PROGRAM_FOLDER)) { ShowError(TEXT_NEW_ERROR); return; }
+
+    /* Nur neu anlegen, nie eine vorhandene Datei ueberschreiben.
+       FCF_NATIVE: reine DOS-Datei ohne GEOS-Kopf, wie beim Text-Editor */
+    fileHandle = FileCreate(fileName, FILE_CREATE_ONLY | FCF_NATIVE |
+                    FILE_ACCESS_RW | FILE_DENY_RW, 0);
+    if (!fileHandle) {
+        ShowError(ThreadGetError() == ERROR_FILE_EXISTS ? TEXT_NEW_EXISTS : TEXT_NEW_ERROR);
+        return;
+    }
+    templateLength = (word)strlen(TEXT_NEW_TEMPLATE);
+    templateBuffer = (char *)malloc(templateLength + 1);
+    if (templateBuffer) {
+        strcpy(templateBuffer, TEXT_NEW_TEMPLATE);
+        LocalGeosToDos(templateBuffer, templateLength, '?');          /* Umlaute fuer DOS */
+        FileWrite(fileHandle, templateBuffer, templateLength, FALSE);
+        free(templateBuffer);
+    }
+    FileClose(fileHandle, FALSE);
+
+    @send IzlNewDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+    @call IzlNewName::MSG_VIS_TEXT_DELETE_ALL();
+
+    /* Vorlage gleich laden (zeigt, dass sie laeuft) und zum Bearbeiten
+       im Text-Editor oeffnen */
+    LoadProgram(SP_DOCUMENT, NEW_PROGRAM_FOLDER, fileName);
+    if (!OpenInEditor(SP_DOCUMENT, NEW_PROGRAM_FOLDER, fileName)) ShowError(TEXT_NO_EDITOR);
+}
+
+/* Datei > Als .IZT speichern: Das geladene Programm wird als alte
+   Token-Datei neben die Programmdatei geschrieben (gleicher Name,
+   Endung .IZT), wie es die Entwicklerfassung von IZL 2.0 konnte.
+   Gespeichert wird der aktuelle Zustand (Variablenwerte und
+   Anzeigen wie beim Erzeugen im Original). */
+@method IzlProcessClass, MSG_IZL_SAVE_IZT
+{
+    char iztName[FILE_LONGNAME_BUFFER_SIZE], messageText[FILE_LONGNAME_BUFFER_SIZE + 64];
+    char errorText[300];
+    unsigned char *iztData = 0;
+    long iztLength = 0;
+    int i;
+    FileHandle fileHandle;
+
+    if (!loadedInterpreter || !progFile[0]) { ShowError(TEXT_NO_PROGRAM); return; }
+    if (!izl_izt_write(loadedInterpreter, &iztData, &iztLength, errorText, sizeof errorText)) {
+        ShowError(errorText[0] ? errorText : TEXT_IZT_SAVE_ERROR);
+        return;
+    }
+    /* Name: Programmname ohne Endung plus .IZT */
+    izl_strlcpy(iztName, progFile, sizeof iztName);
+    for (i = 0; iztName[i]; i++) if (iztName[i] == '.') { iztName[i] = 0; break; }
+    strcat(iztName, ".IZT");
+    FileSetCurrentPath(progDisk, progPath);
+    fileHandle = FileCreate(iztName, FILE_CREATE_TRUNCATE | FCF_NATIVE |
+                    FILE_ACCESS_RW | FILE_DENY_RW, 0);
+    if (!fileHandle) { izl_izt_free(iztData); ShowError(TEXT_IZT_SAVE_ERROR); return; }
+    FileWrite(fileHandle, iztData, (word)iztLength, FALSE);
+    FileClose(fileHandle, FALSE);
+    izl_izt_free(iztData);
+    izl_strlcpy(messageText, TEXT_IZT_SAVED, sizeof messageText);
+    strcat(messageText, iztName);
+    LogAppend(messageText);
+    ShowInfo(messageText);
+}
+
+/* Neustart laedt dieselbe Datei frisch (Aenderungen aus dem
+ * Editor werden so uebernommen), Stopp entlaedt das Programm
+ * und zeigt wieder den Begruessungstext. */
+@method IzlProcessClass, MSG_IZL_RESTART
+{
+    if (progFile[0]) LoadProgram(progDisk, progPath, progFile);
+}
+
+@method IzlProcessClass, MSG_IZL_STOP
+{
+    UnloadProgram();
+    progFile[0] = 0;
+    ShowWelcome(TRUE);
+    @send IzlPrimary::MSG_GEN_RESET_TO_INITIAL_SIZE(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/* Trace-Schalter und Meldungsfenster: Der Schalter wirkt sofort
+ * auf den laufenden Kern und oeffnet das Fenster, damit man
+ * die Meldungen auch sieht; Loeschen leert nur den Text. */
+@method IzlProcessClass, MSG_IZL_SET_TRACE
+{
+    traceOn = (selected & 1) ? 1 : 0;
+    if (loadedInterpreter) izl_set_trace(loadedInterpreter, traceOn);
+    if (traceOn) @call IzlLogDialog::MSG_GEN_INTERACTION_INITIATE();
+}
+
+@method IzlProcessClass, MSG_IZL_CLEAR_LOG
+{
+    @call IzlLogText::MSG_VIS_TEXT_REPLACE_ALL_PTR("", 0);
+}
+
+/* Neuzeichnen der Zeichenflaechen: Die gespeicherten
+ * Zeichenbefehle jedes graphic-Objekts werden in Reihenfolge
+ * wieder ausgegeben, jeder mit seiner eigenen Farbe und
+ * Strichstaerke. Darum muss BeDraw sie mitspeichern. */
+/* Zeichenflaechen neu zeichnen */
+@method IzlProcessClass, MSG_META_EXPOSED
+{
+    GStateHandle graphicsState;
+    int i, objectCount, k;
+    UiObjectState *graphicState = 0;
+
+    graphicsState = GrCreateState(win);
+    GrBeginUpdate(graphicsState);
+    if (loadedInterpreter) {
+        objectCount = izl_obj_count(loadedInterpreter);
+        for (i = 0; i < objectCount; i++)
+            if (uiObjects[i].uiObject && izl_obj(loadedInterpreter, i)->type == IZL_O_GRAPHIC &&
+                @call uiObjects[i].uiObject::MSG_GEN_VIEW_GET_WINDOW() == win) { graphicState = &uiObjects[i]; break; }
+    }
+    if (graphicState && graphicState->drawOps) {
+        for (k = 0; k < (int)graphicState->opCount; k++) {
+            DrawCommand *drawOp = &graphicState->drawOps[k];
+            sword x1 = drawOp->x, y1 = drawOp->y, x2 = drawOp->x + drawOp->width, y2 = drawOp->y + drawOp->height;
+            if (drawOp->shape != 0) {
+                if (x2 < x1) { sword swapValue = x1; x1 = x2; x2 = swapValue; }
+                if (y2 < y1) { sword swapValue = y1; y1 = y2; y2 = swapValue; }
+            }
+            if (drawOp->filled) GrSetAreaColor(graphicsState, CF_INDEX, drawOp->color, 0, 0);
+            else {
+                GrSetLineColor(graphicsState, CF_INDEX, drawOp->color, 0, 0);
+                /* Strichstaerke dieses Befehls in den Grafikzustand
+                   uebernehmen, bevor gezeichnet wird. GEOS merkt sich
+                   die Linienbreite im GState; ohne diese Zeile bleibt
+                   sie auf dem Anfangswert 1 und jede Linie, jedes
+                   Rechteck und jede Ellipse wird haarfein, egal was
+                   pen_width im Programm sagte - genau der Fehler, den
+                   Bernd (Muetze) am 18.12.2026 an der IZL-Demo fand,
+                   deren Logo dick violett stehen muss. MakeWWFixed
+                   macht aus der ganzen Pixelzahl die Festkommazahl,
+                   die GrSetLineWidth im FreeGEOS-SDK erwartet. Die
+                   Breite wird je Befehl neu gesetzt, weil in einer
+                   Flaeche duenne und dicke Striche gemischt sein
+                   koennen. Gefuellte Formen brauchen sie nicht. */
+                GrSetLineWidth(graphicsState, MakeWWFixed(drawOp->penWidth ? drawOp->penWidth : 1));
+            }
+            switch (drawOp->shape) {
+            case 0: GrDrawLine(graphicsState, x1, y1, x2, y2); break;
+            case 1: if (drawOp->filled) GrFillRect(graphicsState, x1, y1, x2, y2);
+                    else GrDrawRect(graphicsState, x1, y1, x2, y2); break;
+            case 2: if (drawOp->filled) GrFillEllipse(graphicsState, x1, y1, x2, y2);
+                    else GrDrawEllipse(graphicsState, x1, y1, x2, y2); break;
+            }
+        }
+    }
+    GrEndUpdate(graphicsState);
+    GrDestroyState(graphicsState);
+}
+
+/* ---- Dateiauswahl in IZL-Programmen ---- */
+
+@method IzlFileSelClass, MSG_IZLFS_SET_INDEX
+{
+    pself->IFSI_objectIndex = objectIndex;
+}
+
+@method IzlFileSelClass, MSG_IZLFS_NOTIFY
+{
+    if ((flags & GFSEF_OPEN) && GFS_GET_ENTRY_TYPE(flags) == GFSET_FILE)
+        @send process::MSG_IZL_INVOKE(pself->IFSI_objectIndex);
+}
+
+/***********************************************************************
+ *              ESC-Abbruch in Oeffnen/Neu (Runde 3, 27.12.2026)
+ ***********************************************************************
+ * Tiefenursache, im System-Quelltext gefunden (CommonUI,
+ * CWin/cwinDialog.asm, OLDialogWinFupKbdChar): Die ISUI-Oberflaeche
+ * schliesst per ESC nur Dialoge mit einem EINZIGEN Reply-Knopf mit
+ * IC_OK ("ESC closes dialogs with single reply button", nur unter
+ * _ISUI). Genau darum ging ESC an der Info-Box (ein OK-Knopf) und
+ * in Oeffnen/Neu (Oeffnen+Abbrechen bzw. Anlegen+Abbrechen) nicht -
+ * unabhaengig von VMO_CANCEL-Moniker, IC_DISMISS und ESC-
+ * Tastenkuerzel, die in den Runden 1 und 2 zugewiesen wurden und
+ * bleiben (sie schaden nicht und helfen auf anderen Oberflaechen).
+ *
+ * Darum faengt das Programm ESC jetzt selbst ab, an drei Stellen,
+ * damit kein Fokus-Objekt die Taste schlucken kann:
+ *  1. IzlDialogClass (der Dialog selbst): MSG_META_FUP_KBD_CHAR
+ *     kommt von einem Kind, das die Taste nicht braucht, und
+ *     MSG_META_KBD_CHAR, falls der Dialog selbst den Fokus hat.
+ *  2. IzlNameTextClass (Namensfeld, hat im Neu-Dialog den Fokus):
+ *     ESC direkt dort, falls das Textobjekt nicht weiterreicht.
+ *  3. IzlFileSelClass (Dateiauswahl im Oeffnen-Dialog): dito.
+ * Geschlossen wird mit MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS)
+ * an den Dialog - derselbe Weg wie der Abbrechen-Klick, ohne eine
+ * Datei zu oeffnen oder anzulegen. Alle anderen Tasten gehen
+ * unveraendert an die Oberklasse (@callsuper), Info-Box und
+ * Meldungen sind nicht betroffen (eigene Objekte/Klassen).
+ ***********************************************************************/
+
+/* Ist das ein reiner ESC-Druck (kein Loslassen, kein Strg/Alt)? */
+static Boolean
+IsEscapePress(word character, word flags)
+{
+    byte shiftState = (byte) (flags >> 8);
+
+    return (flags & CF_FIRST_PRESS)
+        && !(shiftState & (SS_LCTRL | SS_RCTRL | SS_LALT | SS_RALT))
+        && (character >> 8) == CS_CONTROL
+        && (byte) character == VC_ESCAPE;
+}
+
+/* Dialog selbst: Taste, die ein Kind nicht brauchte (FUP = "fup"
+   nach oben weitergereicht). Rueckgabe TRUE = behandelt. */
+@method IzlDialogClass, MSG_META_FUP_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send self::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return TRUE;
+    }
+    return @callsuper();
+}
+
+/* Dialog selbst hat den Fokus (z. B. nach Klick auf die Titelleiste) */
+@method IzlDialogClass, MSG_META_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send self::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return;
+    }
+    @callsuper();
+}
+
+/* Namensfeld im Neu-Dialog: ESC schliesst den Dialog, alles andere
+   (Tippen, Strg+X/C/V, Eingabetaste) wie bisher ans Textobjekt. */
+@method IzlNameTextClass, MSG_META_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send IzlNewDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return;
+    }
+    @callsuper();
+}
+
+/* Dateiauswahl im Oeffnen-Dialog: ESC schliesst den Dialog. Die
+   Klasse dient auch den Dateiauswahlen geladener IZL-Programme
+   (TplFileSel) - dort ist der Oeffnen-Dialog geschlossen, ein
+   IC_DISMISS an ihn ist dann wirkungslos. */
+@method IzlFileSelClass, MSG_META_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return;
+    }
+    @callsuper();
+}
+
+@method IzlFileSelClass, MSG_META_FUP_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send IzlOpenDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return TRUE;
+    }
+    return @callsuper();
+}
+
+/* Meldungen-Textansicht: ESC schliesst den Meldungen-Dialog.
+   Der Dialog selbst ist IzlDialogClass (FUP-Weg), diese Klasse
+   faengt ESC direkt am Fokus-Objekt ab, falls die Textansicht
+   die Taste nicht nach oben weiterreicht (Basebox-Befund Runde 3:
+   Meldungen-ESC ging nicht, Oeffnen/Neu/Info gingen). */
+@method IzlLogTextClass, MSG_META_KBD_CHAR
+{
+    if (IsEscapePress(character, flags)) {
+        @send IzlLogDialog::MSG_GEN_GUP_INTERACTION_COMMAND(IC_DISMISS);
+        return;
+    }
+    @callsuper();
+}

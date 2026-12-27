@@ -21,7 +21,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.6)
+## IZL für FreeGEOS (Version 3.6.1)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -77,6 +77,15 @@ eines IZL-Programms stehen im Menü *Programm*.
 Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
+
+**Neu in 3.6.1:** Nur Umbau im Quelltext, Verhalten unverändert
+(Muster wie Notensatz 2.0.1, danke an Rainer, Jirka und Wilfried
+für die Kritik): Die Implementierung der Oberfläche steht jetzt in
+der eigenen Übersetzungseinheit `freegeos/izlapp.goc`, die
+`izlapp.goh` enthält nur noch die Klassen-Deklarationen
+(Schnittstelle), und kryptische Variablennamen sind sprechend
+umbenannt. Token, Ressourcen und der Kern in `core/` sind
+unverändert.
 
 **Neu in 3.6:** Wieder drei Punkte von Bernd (Mütze), vielen Dank!
 Erstens sind **Bytefelder in `.IZT`-Dateien** jetzt erlaubt, lesend
@@ -169,7 +178,7 @@ testen; alle 17 Beispielprogramme aus den Originalpaketen laden fehlerfrei.
 | Ordner | Inhalt |
 |---|---|
 | `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum), `izl_izt.c` (.IZT-Token-Dateien) |
-| `freegeos/` | FreeGEOS-Anwendung (`izlapp.goh`, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
+| `freegeos/` | FreeGEOS-Anwendung (`izlapp.goc` Implementierung, `izlapp.goh` Schnittstelle, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
 | `host/` | `izlhost` für die Kommandozeile |
 | `tests/` | Testprogramme, Skripte und erwartete Ausgaben |
 | `beispiele/` | eigene Beispielprogramme |

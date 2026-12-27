@@ -29,7 +29,23 @@ sh freegeos/build.sh
 
 Das Skript kopiert Oberfläche (`freegeos/`) und Interpreterkern (`core/`)
 nach `$LOCAL_ROOT/Appl/IZL` und `…/IZLEN`, setzt die Grenzen für 16 Bit
-(`local.mk`) und baut beide Fassungen. Ergebnis in `freegeos/fertig/`:
+(`local.mk`) und baut beide Fassungen.
+
+Seit 3.6.1 (Musterumbau wie Notensatz 2.0.1) ist die Oberfläche eine
+eigene Übersetzungseinheit: `freegeos/izlapp.goc` enthält Objekte,
+Zustand, Backend und alle `@method`-Einträge beider Klassen,
+`freegeos/izlapp.goh` nur noch die Klassen-Deklarationen
+(Schnittstelle, mit `@ifndef`-Schutz). `IZL/izl.goc` und
+`IZLEN/izlen.goc` sind dünne Startdateien und binden nur die
+Schnittstelle ein. Englisch wählt der Schalter `IZL_EN` per
+`GOCFLAGS += -DIZL_EN` in der `local.mk` der IZLEN-Fassung (schreibt
+`build.sh`); `izlapp.goc` übernimmt ihn in den C-Teil, damit GOC- und
+C-Zweige dieselbe Sprache wählen. Deutsch ist der Standardfall ohne
+`IZL_EN`. Alle Methoden einer Klasse stehen in dieser einen Einheit –
+in mehreren `.goc` würde jede eine eigene `ClassStruct`-Kopie erzeugen
+und Methoden der anderen Kopie würden nie gerufen (Notensatz-Lehre);
+`@classdecl` steht deshalb nur in `izlapp.goc`. Token (`IZL3`/`IZLE`,
+16506), Ressourcen und der Kern in `core/` sind unverändert. Ergebnis in `freegeos/fertig/`:
 
 | Datei | Inhalt |
 |---|---|
