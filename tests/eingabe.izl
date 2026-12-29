@@ -1,0 +1,58 @@
+# EINGABE.IZL - einzeiliges Textfeld mit ENTER und langes Textfeld (3.7)
+# single_line: ENTER loest die invokes-Funktion aus, kein Umbruch.
+# Das lange Feld nimmt 1024 Zeichen auf (Bernds Wunsch).
+variables;
+  anzahl = 0;
+  laenge = 0;
+  i = 0;
+  nametxt = "";
+  inhalttxt = "";
+end;
+
+frame haupt;
+  vertical;
+  box;
+  center_h;
+  display "Eingabe-Test";
+end;
+
+label hinweis, haupt;
+  display "Name eingeben und ENTER drÅcken:";
+end;
+
+text eingabe, haupt;
+  single_line;
+  char_size 30, 1;
+  invokes nimm;
+end;
+
+label antwort, haupt;
+  display "Noch nichts Åbernommen.";
+end;
+
+button fuellen, haupt;
+  display "1024 Zeichen fÅllen";
+end;
+
+text lang, haupt;
+  char_size 40, 6;
+end;
+
+function nimm;
+  anzahl = anzahl + 1;
+  get eingabe, nametxt;
+  put antwort, "öbernommen: " & nametxt;
+  end;
+
+function fuellen;
+  put lang, "";
+  i = 0;
+  nametxt = "";
+  inhalttxt = "";
+  while i < 64;
+    append lang, "0123456789ABCDEF";
+    i = i + 1;
+  end_while;
+  get lang, inhalttxt;
+  laenge = length(inhalttxt);
+  end;
