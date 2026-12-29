@@ -17,7 +17,7 @@ type   appl, process, single
 class  IzlProcessClass
 appobj IzlApp
 
-heapspace 12000
+heapspace 16000
 stack     16000
 
 library geos
@@ -32,6 +32,7 @@ resource TemplateUI   ui-object
 resource ProgResource ui-object
 resource IzlBackCode  fixed code read-only shared
 
+export IzlTextClass
 export IzlFileSelClass
 export IzlDialogClass
 export IzlNameTextClass

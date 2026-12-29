@@ -25,14 +25,6 @@
 #include <strings.h>
 #include "../core/izl.h"
 
-/* Lesehilfe: Der Host ist die Test-Oberflaeche des Kerns auf
- * dem Entwicklungsrechner. Er stellt dieselben Backend-
- * Funktionen bereit wie izlapp.goh unter GEOS, gibt aber alles
- * als Text aus ([anzeige], [move], Baum) und nimmt statt
- * Mausklicks Skriptbefehle entgegen. So laufen Kern, .IZT-Leser
- * und -Schreiber in den Tests ohne Emulator. main steht unten:
- * Optionen lesen, Programm laden (.IZL oder .IZT), starten,
- * dann optional .IZT schreiben und Skript abarbeiten. */
 #define MAXO 800
 
 typedef struct {
@@ -46,10 +38,6 @@ typedef struct {
 static Host H;
 static IzlInterp *IP;
 
-/* MAXO begrenzt die Host-Tabellen (Eingaben und Timer je
- * Objekt); Host buendelt diesen Zustand, IP ist der laufende
- * Interpreter. now ist die fest eingestellte Zeit aus -now,
- * damit Tests mit Datum/Uhrzeit wiederholbar sind. */
 static const char *colors[] = { "black", "blue", "green", "cyan", "red", "violet", "brown",
     "light_gray", "dark_gray", "light_blue", "light_green", "light_cyan", "light_red",
     "light_violet", "yellow", "white" };
@@ -80,8 +68,6 @@ static void out_geos(const char *s)
     }
 }
 
-/* Farbnamen fuer die Ausgabe von Zeichenbefehlen, in der
- * Reihenfolge der GEOS-Palette (0 = schwarz bis 15 = weiss). */
 static void h_message(void *u, int level, const char *t)
 {
     (void)u;
@@ -90,13 +76,8 @@ static void h_message(void *u, int level, const char *t)
     putchar('\n');
 }
 
-/* h_message gibt Kernmeldungen mit Stufen-Vorsatz aus; der Text
- * wird aus dem GEOS-Zeichensatz nach UTF-8 umgesetzt (out_geos),
- * damit Umlaute im Terminal stimmen. */
 static void h_create(void *u, IzlInterp *ip, int obj) { (void)u; (void)ip; (void)obj; }
 
-/* h_create tut nichts: Objekte entstehen im Kern, der Host
- * braucht kein Gegenstueck; sichtbar werden sie ueber tree. */
 static void h_update(void *u, IzlInterp *ip, int obj)
 {
     char b[1024];
@@ -108,9 +89,6 @@ static void h_update(void *u, IzlInterp *ip, int obj)
     printf("\"\n");
 }
 
-/* h_update meldet jede Anzeige-Aenderung als [anzeige]-Zeile
- * und loescht eine vorgemerkte Skript-Eingabe fuer das Objekt:
- * Was das Programm selbst schreibt, ist der neue Inhalt. */
 static void h_visible(void *u, IzlInterp *ip, int obj, int on)
 {
     (void)u;
@@ -124,8 +102,6 @@ static void h_move(void *u, IzlInterp *ip, int obj)
     printf("[move] %s %d,%d\n", izl_obj_name(ip, obj), o->x, o->y);
 }
 
-/* h_visible und h_move protokollieren show/hide und move,
- * damit Tests die Wirkung im Ausgabeprotokoll sehen. */
 static int h_read(void *u, IzlInterp *ip, int obj, char *buf, int max)
 {
     (void)u;
@@ -134,8 +110,6 @@ static int h_read(void *u, IzlInterp *ip, int obj, char *buf, int max)
     return 1;
 }
 
-/* h_read liefert get: erst eine per Skript (type) vorgemerkte
- * Eingabe, sonst den aktuellen Objektinhalt. */
 static void h_draw(void *u, IzlInterp *ip, int obj, int shape, int filled, int x, int y, int w, int h)
 {
     static const char *sh[] = { "line", "rectangle", "ellipse" };
@@ -157,8 +131,6 @@ static void h_draw(void *u, IzlInterp *ip, int obj, int shape, int filled, int x
                colors[o->pencolor & 15], o->penw);
 }
 
-/* h_draw protokolliert Zeichenbefehle als Text (Form, gefuellt
- * oder Strich, Farbe, Masse); gemalt wird auf dem Host nichts. */
 static void h_timer(void *u, IzlInterp *ip, int obj, long ticks)
 {
     (void)u;
@@ -166,9 +138,6 @@ static void h_timer(void *u, IzlInterp *ip, int obj, long ticks)
     printf("[timer] %s %ld\n", izl_obj_name(ip, obj), ticks);
 }
 
-/* h_timer merkt die Restzeit je Objekt; abgelaufen wird sie
- * erst durch den tick-Skriptbefehl, nicht durch echte Zeit -
- * Tests bleiben so deterministisch. */
 static void h_play(void *u, const char *what, int sys)
 {
     (void)u;
@@ -176,7 +145,6 @@ static void h_play(void *u, const char *what, int sys)
 }
 
 /* Dateien */
-/* h_play protokolliert Klaenge nur. */
 static void *h_fopen(void *u, const char *name, int *err)
 {
     FILE *f;
@@ -235,12 +203,6 @@ static double h_now(void *u)
     }
 }
 
-/* Datei-Backend des Hosts: dieselben Funktionen wie unter GEOS,
- * hier mit stdio. Fehlernummern folgen derselben Konvention
- * (0 = gut, 2 = nicht da, 3 = Ordnerwechsel fehlgeschlagen),
- * damit error_code in Tests und unter GEOS gleich ausfaellt.
- * h_now gibt die -now-Zeit oder die echte Uhr als Sekunden
- * seit 1900, wie BeNow in izlapp.goh. */
 static double parse_now(const char *s)
 {
     int y, mo, d, h = 0, mi = 0, se = 0, yy;
@@ -296,9 +258,6 @@ static void tree(IzlInterp *ip, int parent, int depth, int menu)
     }
 }
 
-/* parse_now rechnet "JJJJ-MM-TT hh:mm:ss" in dieselbe
- * Sekundenzaehlung um: Jahre seit 1900 mit Schaltjahrregel,
- * Monate mit Tageszahlen, dann die Tageszeit. */
 static int find_ref(IzlInterp *ip, char *ref)
 {
     char *b = strchr(ref, '[');
@@ -361,8 +320,6 @@ static void utf8_to_geos(char *s)
     *w = 0;
 }
 
-/* find_ref loest einen Skript-Verweis wie NAME oder NAME[3] in
- * eine Objektnummer auf; -1 heisst: gibt es nicht. */
 static char *read_file(const char *name)
 {
     FILE *f = fopen(name, "rb");
@@ -381,10 +338,6 @@ static char *read_file(const char *name)
     return buf;
 }
 
-/* read_file liest eine Programmdatei ganz ein und setzt den
- * Zeichensatz um (UTF-8 oder CP850 nach GEOS, utf8_to_geos).
- * .IZT-Dateien laufen nicht hierueber, sondern ueber den
- * Rueckuebersetzer in main. */
 int main(int argc, char **argv)
 {
     IzlBackend be;

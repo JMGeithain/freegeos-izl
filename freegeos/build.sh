@@ -23,7 +23,7 @@ for app in IZL IZLEN; do
     # damit sichtbare Texte und Meldungen dieselbe Sprache haben.
     # Deutsch (IZL) ist der Standardfall ohne IZL_EN.
     {
-        echo 'XCCOMFLAGS += -DIZL_MAX_STR=256 -DIZL_MAX_SYMS=300 -DIZL_MAX_OBJS=300 -DIZL_MAX_NODES=1400 -DIZL_MAX_STMTS=1500 -DIZL_ARGMAX=64 -DIZL_MAX_CALLDEPTH=24 $(IZLDEBUG)'
+        echo 'XCCOMFLAGS += -DIZL_MAX_STR=1025 -DIZL_MAX_SYMS=300 -DIZL_MAX_OBJS=300 -DIZL_MAX_NODES=1400 -DIZL_MAX_STMTS=1500 -DIZL_ARGMAX=64 -DIZL_MAX_CALLDEPTH=24 $(IZLDEBUG)'
         if [ "$app" = IZLEN ]; then echo 'GOCFLAGS += -DIZL_EN'; fi
         echo '#include <$(SYSMAKEFILE)>'
     } > "$dst/local.mk"

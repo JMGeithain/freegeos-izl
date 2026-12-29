@@ -18,7 +18,7 @@
 #define IZL_MAX_NAME     32    /* Original: 10 Zeichen */
 #endif
 #ifndef IZL_MAX_STR
-#define IZL_MAX_STR      1024  /* laengste Zeichenkette */
+#define IZL_MAX_STR      1025  /* laengste Zeichenkette: 1024 Zeichen + Nullbyte (3.7) */
 #endif
 #ifndef IZL_MAX_SYMS
 #define IZL_MAX_SYMS     600
@@ -70,6 +70,7 @@ enum {
 #define IZL_F_RIGHT    0x0100
 #define IZL_F_HIDDEN   0x0200
 #define IZL_F_POS      0x0400
+#define IZL_F_SINGLE   0x0800  /* single_line: einzeiliges Textfeld, ENTER loest invokes aus (3.7) */
 
 typedef struct {
     int   sym;          /* Symbol (Name) */

@@ -1,20 +1,21 @@
 # Das .IZT-Tokenformat von IZL 2.0
 
-Stand: 22.12.2026 · Nachgebaut an zwei echten Dateien, die Johannes
+Stand: 27.12.2026 · Nachgebaut an echten Dateien, die Johannes
 bereitgestellt hat: `POKRSLOT.IZT` (7.680 Byte) mit zugehöriger Quelle
 `POKRSLOT.IZL` aus den Installationspaketen `IZL2D_B.ZIP` /
-`IZL2D_E.ZIP` und `SOUND.IZT` (1.220 Byte) ohne Quelle. Die Originale
-liegen nicht in diesem Repository (Rechte bei Feras Information
-Technologies); hier steht nur der Aufbau, keine Programmtexte.
+`IZL2D_E.ZIP`, `SOUND.IZT` (1.220 Byte) ohne Quelle und seit 3.7
+Bernds `ORRERY.IZT` (20.227 Byte, Planetenmodell) und `MOVE.IZT`
+(1.371 Byte, gezielter move-Test). Die Originale liegen nicht in
+diesem Repository; hier steht nur der Aufbau, keine Programmtexte.
 
-IZL 3.6 liest `.IZT` über `core/izl_izt.c`: Die Datei wird in
+IZL 3.7 liest `.IZT` über `core/izl_izt.c`: Die Datei wird in
 Quelltext zurückübersetzt und läuft dann über den normalen Kern.
 *Datei > Als .IZT speichern* schreibt dieselbe Struktur aus einem
 geladenen Programm, seit 3.6 auch mit Bytefeldern (Bernd meldete,
 dass sie in IZL-2-IZT erlaubt sind und in 3.5 fehlten). Bewiesen
 ist der Rundlauf durch den eigenen Lader und der strukturelle
 Vergleich mit den Vorlagen; ob das Original von 1995 eine von
-IZL 3.6 geschriebene Datei annimmt, ist nicht geprüft.
+IZL 3.7 geschriebene Datei annimmt, ist nicht geprüft.
 
 ## Aufbau
 
@@ -38,7 +39,16 @@ Der Handle-Wert eines Chunks ist `(Tabellenindex + 6) * 2`; Handle 0
 heißt „kein Chunk“. Die ersten beiden Tabelleneinträge sind Freiblock
 und Tabelle selbst. Ein Chunk besteht aus 2 Byte Vorspann (Rest des
 vorigen Chunks), einem Größenwort (Größe ab dem Größenwort) und den
-Daten; die Gesamtlänge ist gerade.
+Daten; die Schrittweite zum nächsten Chunk ist die auf 4 gerundete
+Chunkgröße (an MOVE/ORRERY nachgemessen).
+
+**Handles hinter der Tabelle (MOVE.IZT, 3.7):** Das Original schreibt
+in den Kopf manchmal weniger Handles, als die Datei benutzt (MOVE:
+40 im Kopf, aber Handles 92/94 für die letzten Sätze). Die Chunks
+liegen trotzdem der Reihe nach im Heap; der Lader läuft den Heap
+dann ab dem ersten Chunk durch und zählt mit (an der Tabelle
+ausgerichtet, solange sie Einträge hat), streng größen-geprüft,
+damit kaputte Dateien weiter eine Meldung geben.
 
 Heap-Chunks in der Reihenfolge der Vorlagen:
 
@@ -91,7 +101,7 @@ Feldgrößen der Vorlagen.
 |---|---|
 | 0 | Größe 20 |
 | 2 | Typ (siehe unten) |
-| 4 | A: Symbolnummer (Zuweisung, `get`), Attribut/Form (vermutet) |
+| 4 | A: Symbolnummer (Zuweisung, `get`, `put`/`append` ohne Ausdruck), Attribut/Form bei `set`/`draw`/`fill` |
 | 6 | B: Objekt- oder Funktionsnummer, sonst −99 |
 | 8 | Handle des Ausdrucks |
 | 10 | Handle des Indexausdrucks (Zuweisung) bzw. zweiten Ausdrucks |
@@ -99,6 +109,12 @@ Feldgrößen der Vorlagen.
 | 14 | folgender Satz (`else`: hinter dem Zweig, `end_while`: der `while`-Satz) |
 | 16 | Sprungziel (`if`/`while`: `else`/`end_if` bzw. hinter `end_while`) |
 | 18 | nächster Satz in Quelltextreihenfolge |
+
+**`put`/`append` mit einzelner Variable (ORRERY.IZT, 3.7):** Steht
+als Wert nur eine Variable oder ein Bytefeld (`append text,
+bytefeld;`), speichert das Original keinen Ausdrucks-Chunk,
+sondern die Symbolnummer in Feld A und 0 im Ausdrucksfeld. Bis
+3.6.1 meldete der Lader dafür „Ausdruck fehlt“.
 
 Die Sätze einer Funktion bilden über Offset 18 eine Kette vom ersten
 bis zum letzten Satz der Funktionsliste. Ausdrucks-Chunks können
@@ -119,35 +135,38 @@ keine Parse-Library-Token, sondern lesbarer Text mit Namensbytes.
 ### Anweisungstypen
 
 Die Reihenfolge ist die Schlüsselwortliste des Originals mit `if`
-an Stelle 1. Bewiesen (in den Vorlagen vorgekommen): 0 `assign`,
-1 `if`, 2 `while`, 3 `end`, 9 `label`, 10 `display`, 11 `position`,
-12 `end_if`, 13 `else`, 14 `end_while`, 18 `get`, 19 `put`,
-20 `call`, 29 `menu_item`, 30 `frame`, 31 `horizontal`,
-32 `vertical`, 35 `hug_left`, 37 `center_h`, 40 `box`,
-41 `char_size`, 55 `play`, 56 `timer`, dazu die Objekttypen
-5 `value`, 6 `button`. Die übrigen Nummern folgen derselben Liste
-(4 `text`, 7 `variables`, 8 `function`, 15 `hidden`, 16 `show`,
-17 `hide`, 21 `invokes`, 22 `var$def`, 23 `file`, 24 `open`,
-25 `close`, 26–28 `seek_*`, 33 `top`, 34 `bottom`, 36 `hug_right`,
-38 `center_v`, 39 `wrap`, 42 `pixel_size`, 43 `eval`, 44 `copy`,
-45 `rename`, 46 `delete`, 47 `setdir`, 48 `append`, 49 `filesel`,
-50 `graphic`, 51 `draw`, 52 `fill`, 53 `set`, 54 `move`), sind aber
-an keiner Vorlage bewiesen. Ebenso vermutet: Attributnummern bei
-`set` (Reihenfolge der Namen im Original: `pen`, `pen_width`,
-`pen_color`, `fill_color`) und Formnummern bei `draw`/`fill`
-(`ellipse`, `line`, `rectangle`).
+an Stelle 1. Bewiesen (in den Vorlagen vorgekommen, seit 3.7 auch
+ORRERY/MOVE): 0 `assign`, 1 `if`, 2 `while`, 3 `end`, 4 `text`,
+5 `value`, 6 `button`, 9 `label`, 10 `display`, 11 `position`,
+12 `end_if`, 13 `else`, 14 `end_while`, 16 `show`, 17 `hide`,
+18 `get`, 19 `put`, 20 `call`, 29 `menu_item`, 30 `frame`,
+31 `horizontal`, 32 `vertical`, 35 `hug_left`, 37 `center_h`,
+40 `box`, 41 `char_size`, 48 `append`, 50 `graphic`, 51 `draw`,
+52 `fill`, 53 `set`, 54 `move`, 55 `play`, 56 `timer`. Auch die
+Attributnummern bei `set` sind jetzt an ORRERY bewiesen
+(0 `pen` mit x/y, 1 `pen_width`, 2 `pen_color`, 3 `fill_color`)
+und die Formnummern bei `draw`/`fill` (0 `ellipse`, 1 `line`,
+2 `rectangle`). Die übrigen Nummern folgen derselben Liste
+(7 `variables`, 8 `function`, 15 `hidden`, 21 `invokes`,
+22 `var$def`, 23 `file`, 24 `open`, 25 `close`, 26–28 `seek_*`,
+33 `top`, 34 `bottom`, 36 `hug_right`, 38 `center_v`, 39 `wrap`,
+42 `pixel_size`, 43 `eval`, 44 `copy`, 45 `rename`, 46 `delete`,
+47 `setdir`, 49 `filesel`), sind aber an keiner Vorlage bewiesen.
+Ein einzeiliges ENTER-Textfeld hatte das Original nicht (in
+ORRERY/MOVE kein solches Objekt); IZL 3.7 `single_line` steht in
+der `.IZT` als `char_size` mit Höhe 1 plus `invokes`.
 
 ## Grenzen des Nachbaus
 
 * Namen über 10 Zeichen und mehr als 122 Variablen (Namensbyte im
-  Ausdruck) kann das alte Format nicht; IZL 3.6 meldet das beim
+  Ausdruck) kann das alte Format nicht; IZL 3.7 meldet das beim
   Speichern mit dem konkreten Grund statt eine kaputte Datei zu
   schreiben. Der Lader ist tolerant: Umlaute in Namen werden
   eindeutig umgeschrieben, leere Objektnamen und fehlende
   Feldinhalte werden ersetzt, die Listenposition hinter dem Heap
   wird geprüft statt angenommen.
 * Bytefelder (`$`-Felder) sind in IZL-2-IZT erlaubt (Bernd), aber
-  an keiner unserer Vorlagen bewiesen. IZL 3.6 schreibt sie als
+  an keiner unserer Vorlagen bewiesen. IZL 3.7 schreibt sie als
   Typ 5 (nächste freie Nummer nach den bewiesenen Typen 1–4) mit
   rohem Inhalt und liest zusätzlich ein Zahlenfeld (Typ 3), dessen
   Inhalt nur so viele Byte wie Zellen hat, als Bytefeld sowie ein
@@ -156,7 +175,7 @@ an keiner Vorlage bewiesen. Ebenso vermutet: Attributnummern bei
 * `invoker` als Objektverweis in Anweisungen ist nicht bewiesen;
   der Lader nimmt eine negative Objektnummer als `invoker` an,
   der Schreiber meldet den Fall ehrlich.
-* Beim Schreiben speichert IZL 3.6 den aktuellen Zustand (Werte und
+* Beim Schreiben speichert IZL 3.7 den aktuellen Zustand (Werte und
   Anzeigen), wie das Original beim Erzeugen. Ausdrucks-Chunks stehen
   vor ihrem Satz statt dahinter; unser Lader liest über die
   Satzkette und die Handles, für das Original ist das ungeprüft.

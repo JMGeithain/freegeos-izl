@@ -8,11 +8,11 @@ Fenster:
 Menü:
 > click start
 [anzeige] zeilen = ""
-[anzeige] zeilen = "GrÅ·e aus dem Bytefeld|
-Zweite Zeile|
+[anzeige] zeilen = "Grüße aus dem Bytefeld
+Zweite Zeile
 "
-[anzeige] zeilen = "GrÅ·e aus dem Bytefeld|
-Zweite Zeile|
+[anzeige] zeilen = "Grüße aus dem Bytefeld
+Zweite Zeile
 "
 > var summe
 summe = 221

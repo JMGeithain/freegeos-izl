@@ -549,7 +549,8 @@ static int obj_modifier(IzlInterp *ip, const char *w)
         for (i = 0; i < n; i++) ip->objs[first + i].wrap = a;
         return expect(ip, ';');
     }
-    if (!izl_stricmp(w, "hidden")) fl = IZL_F_HIDDEN;
+    if (!izl_stricmp(w, "single_line")) fl = IZL_F_SINGLE;
+    else if (!izl_stricmp(w, "hidden")) fl = IZL_F_HIDDEN;
     else if (!izl_stricmp(w, "box")) fl = IZL_F_BOX;
     else if (!izl_stricmp(w, "horizontal")) fl = IZL_F_HORIZ;
     else if (!izl_stricmp(w, "vertical")) fl = IZL_F_VERT;
@@ -1655,8 +1656,28 @@ static int exec(IzlInterp *ip, int pc)
                     if (want > IZL_MAX_STR - 1) want = IZL_MAX_STR - 1;
                     if (want < 0) want = 0;
                     /* Textobjekte halten C-Zeichenketten: Ein Nullbyte
-                     * im Feld beendet den uebernommenen Abschnitt. */
+                     * im Feld beendet den uebernommenen Abschnitt.
+                     * 3.7 (Bernds BYTEFELD-Fund): Die Bytes stammen
+                     * fast immer aus einer DOS-Textdatei (get f,
+                     * puffer, n) und stehen in CP850; das Textobjekt
+                     * zeigt den GEOS-Zeichensatz. Darum wie beim
+                     * zeilenweisen get von DOS nach GEOS wandeln
+                     * (text_from_dos: Umlaute, CR+LF zu einem Umbruch),
+                     * sonst stehen die Umlaute falsch im Feld.
+                     * Bytefelder in Dateien bleiben roh. */
                     for (k = 0; k < want && s->bytes[k]; k++) b[k] = (char)s->bytes[k];
+                    k = text_from_dos(b, k);
+                    /* CR+LF der DOS-Datei ist im Textobjekt ein
+                     * Umbruch (CR); ein einzelnes LF ebenso. */
+                    {
+                        long srcPos, dstPos = 0;
+                        for (srcPos = 0; srcPos < k; srcPos++) {
+                            if (b[srcPos] == '\r' && srcPos + 1 < k && b[srcPos + 1] == '\n') srcPos++;
+                            else if (b[srcPos] == '\n') b[srcPos] = '\r';
+                            b[dstPos++] = b[srcPos];
+                        }
+                        k = dstPos;
+                    }
                     b[k] = 0;
                     have_text = 1;
                 } else {

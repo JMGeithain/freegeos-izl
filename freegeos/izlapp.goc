@@ -70,6 +70,7 @@
  * kein GEOS; alles Sichtbare entsteht hier. */
 /* @classdecl nur hier im Hauptmodul, wo die Objekte definiert sind */
 @classdecl IzlProcessClass, neverSaved;
+@classdecl IzlTextClass;
 @classdecl IzlFileSelClass;
 @classdecl IzlDialogClass;
 @classdecl IzlNameTextClass;
@@ -115,9 +116,13 @@
     GI_attrs = @default | GA_KBD_SEARCH_PATH;
     GI_comp = @IzlFileMenu, @IzlContent, @IzlOpenDialog, @IzlNewDialog,
               @IzlLogDialog, @IzlAboutDialog;
-    /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt */
+    /* Bernds Punkt 1: Fenster nur so gross wie der Inhalt.
+       3.7.1 (Johannes): oben links mit Abstand statt Mitte.
+       5 Prozent der Feldgroesse sind bei 640x480 etwa 32x24
+       Punkte Abstand, also nicht ganz am Rand. */
     HINT_SIZE_WINDOW_AS_DESIRED;
-    HINT_CENTER_WINDOW;
+    HINT_POSITION_WINDOW_AT_RATIO_OF_PARENT = {
+        SWSS_RATIO | PCT_5, SWSS_RATIO | PCT_5 };
 }
 
 @object GenInteractionClass IzlFileMenu = {
@@ -241,11 +246,14 @@
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 
+/* 3.7 (Bernds Wunsch): Nur kurzer Text im Startfenster. Der lange
+   Satz machte das Startfenster breit; beim Start eines schmaleren
+   Programms sah man es erst breit und dann schrumpfen. */
 @object GenGlyphClass IzlWelcome = {
 @ifdef IZL_EN
-    GI_visMoniker = "No IZL program loaded - File > Open Program...";
+    GI_visMoniker = "No program loaded";
 @else
-    GI_visMoniker = "Kein IZL-Programm geladen - Datei > Programm \232ffnen...";
+    GI_visMoniker = "Kein Programm geladen";
 @endif
 }
 
@@ -453,19 +461,21 @@
     GI_visMoniker = "Info \237ber IZL";
 @endif
     GI_comp = @IzlAboutLine1, @IzlAboutLine2, @IzlAboutLogoGlyph,
-              @IzlAboutLine4, @IzlAboutLine5, @IzlAboutLine6, @IzlAboutOK;
+              @IzlAboutLine4, @IzlAboutLine5, @IzlAboutLine6, @IzlAboutLine7, @IzlAboutOK;
     GII_visibility = GIV_DIALOG;
     GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6.1 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.2 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
+@object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmed with the help of AI (Muse, ChatGPT and Claude)"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.6.1 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.2 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
+@object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 @endif
 @object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
 @object GenGlyphClass IzlAboutLine4 = { GI_visMoniker = "2026 \xa9 by M\x9allerjaner"; }
@@ -502,10 +512,13 @@
     GI_states = @default & ~GS_USABLE;
 }
 
-@object GenTextClass TplText = {
+@object IzlTextClass TplText = {
     GI_states = @default & ~GS_USABLE;
     GTXI_attrs = @default | GTA_SINGLE_LINE_TEXT;
-    GTXI_maxLength = 255;
+    /* 3.7 (Bernds Wunsch): 1024 statt 255 Zeichen. Der Kern haelt
+       dafuer IZL_MAX_STR=1025 (1024 Zeichen plus Nullbyte), siehe
+       freegeos/build.sh. */
+    GTXI_maxLength = 1024;
 }
 
 @object GenValueClass TplValue = {
@@ -590,6 +603,10 @@ static UiObjectState *uiObjects = 0;
 static MemHandle   progBlock = 0;
 static optr        loadedRoot, loadedMenu;
 static word        progMenuItems = 0;
+/* Mindestgroesse der Programm-Wurzel aus positionierten
+   Objekten ohne Elternobjekt (MOVE.IZT: Knopfleiste bei
+   25,125 lag sonst ausserhalb des Wunsch-Fensters). */
+static word        rootMinWidth = 0, rootMinHeight = 0;
 static TimerHandle tickerHandle = 0;
 static word        tickerId = 0;
 static word        traceOn = 0;
@@ -897,7 +914,23 @@ static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
         SetMoniker(uiObject, displayText[0] ? displayText : " ");
         break;
     case IZL_O_TEXT:
-        if (izlObject->ch > 1) @call uiObject::MSG_GEN_TEXT_SET_ATTRS(0, GTA_SINGLE_LINE_TEXT);
+        @call uiObject::MSG_IZLT_SET_INDEX((word)objectIndex);
+        if (izlObject->flags & IZL_F_SINGLE) {
+            /* single_line (3.7): einzeilig, ENTER loest die
+               invokes-Funktion aus. Die Apply-Nachricht geht an
+               das Feld selbst (es kennt seine Objektnummer) und
+               von dort an den Prozess wie ein Knopf-Klick.
+               GTA_SINGLE_LINE_TEXT steht schon in der Vorlage;
+               ohne char_size bekommt das Feld 30x1 Zeichen. */
+            @call uiObject::MSG_GEN_TEXT_SET_DESTINATION(uiObject);
+            @call uiObject::MSG_GEN_TEXT_SET_APPLY_MSG(MSG_IZLT_APPLY);
+            if (izlObject->cw <= 0 && izlObject->ch <= 0) {
+                sizeHint.CSHA_width = SST_AVG_CHAR_WIDTHS | 30;
+                sizeHint.CSHA_height = SST_LINES_OF_TEXT | 1;
+                sizeHint.CSHA_count = 0;
+                AddHint(uiObject, HINT_FIXED_SIZE, &sizeHint, sizeof sizeHint);
+            }
+        } else if (izlObject->ch > 1) @call uiObject::MSG_GEN_TEXT_SET_ATTRS(0, GTA_SINGLE_LINE_TEXT);
         NormalizeBreaks(displayText);
         @call uiObject::MSG_VIS_TEXT_REPLACE_ALL_PTR(displayText, 0);
         break;
@@ -921,6 +954,22 @@ static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
         sword posX = (sword)izlObject->x, posY = (sword)izlObject->y;
         AddHint(uiObject, ATTR_GEN_POSITION_X, &posX, sizeof posX);
         AddHint(uiObject, ATTR_GEN_POSITION_Y, &posY, sizeof posY);
+        /* Positionierte Objekte ohne Elternobjekt zaehlen fuer
+           die Wunschgroesse des Fensters nicht mit; ohne
+           Mindestgroesse laegen sie ausserhalb (MOVE.IZT:
+           Knopfleiste bei 25,125, Fenster blieb leer).
+           Darum die Wurzel mindestens so gross machen, dass
+           Position plus eine Knopfleiste hineinpasst. */
+        if (izlObject->parent < 0) {
+            word needWidth = (word)(izlObject->x + 220);
+            word needHeight = (word)(izlObject->y + 60);
+            if (needWidth > rootMinWidth) rootMinWidth = needWidth;
+            if (needHeight > rootMinHeight) rootMinHeight = needHeight;
+            sizeHint.CSHA_width = SST_PIXELS | rootMinWidth;
+            sizeHint.CSHA_height = SST_PIXELS | rootMinHeight;
+            sizeHint.CSHA_count = 0;
+            AddHint(loadedRoot, HINT_MINIMUM_SIZE, &sizeHint, sizeof sizeHint);
+        }
     }
     if (izlObject->visible) @call uiObject::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 }
@@ -955,7 +1004,15 @@ static void BeUpdate(void *userData, IzlInterp *interpreter, int objectIndex)
 }
 
 /* BeVisible ist show/hide des Programms: usable oder nicht,
- * wieder verzoegert ueber die UI-Warteschlange. */
+ * wieder verzoegert ueber die UI-Warteschlange.
+ * 3.7.1 (Johannes, DEMO.IZL): Nach File Access und Cancel war
+ * das Hauptfenster verschoben und nach unten vergroessert.
+ * Ursache: HINT_SIZE_WINDOW_AS_DESIRED waechst fuer den
+ * groesseren fileframe, schrumpft beim hide aber nicht von
+ * selbst auf die Wunschgroesse des wieder gezeigten frame1.
+ * Darum nach jedem show/hide die Wunschgroesse neu anfordern;
+ * verzögert, damit alle show/hide eines Funktionslaufs erst
+ * in der UI-Warteschlange ankommen und nur die Endgroesse gilt. */
 static void BeVisible(void *userData, IzlInterp *interpreter, int objectIndex, int makeVisible)
 {
     optr uiObject = uiObjects[objectIndex].uiObject;
@@ -963,6 +1020,7 @@ static void BeVisible(void *userData, IzlInterp *interpreter, int objectIndex, i
     if (!uiObject) return;
     if (makeVisible) @call uiObject::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
     else @call uiObject::MSG_GEN_SET_NOT_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    @send IzlPrimary::MSG_GEN_RESET_TO_INITIAL_SIZE(VUM_DELAYED_VIA_UI_QUEUE);
 }
 
 /* BeMove setzt ein Objekt an eine feste Stelle (move-Befehl);
@@ -1346,6 +1404,7 @@ static void UnloadProgram(void)
         progBlock = 0;
     }
     progMenuItems = 0;
+    rootMinWidth = rootMinHeight = 0;
 }
 
 
@@ -1640,9 +1699,17 @@ static void LoadFullPath(DiskHandle diskHandle, char *fullPath)
     RemoveStaleChildren();
     @call IzlWelcome::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
 
-    /* [IZL] IZL_DIR = Startordner der Dateiauswahl */
+    /* [IZL] IZL_DIR = Startordner der Dateiauswahl. Ohne INI-
+       Eintrag (3.7.1, Johannes): DOCUMENT\IZL, wenn es den
+       Ordner gibt, sonst DOCUMENT - nicht der Hauptpfad von
+       PC/GEOS. MSG_GEN_PATH_SET meldet TRUE, wenn der Ordner
+       fehlt; dann ausdruecklich auf DOCUMENT zuruecksetzen,
+       weil eine gespeicherte Sitzung sonst den alten Pfad
+       wiederherstellen kann. */
     if (!InitFileReadStringBuffer("IZL", "IZL_DIR", iniBuffer, sizeof iniBuffer, &iniSize) && iniSize)
         @call IzlOpenSel::MSG_GEN_PATH_SET(iniBuffer, 0);
+    else if (@call IzlOpenSel::MSG_GEN_PATH_SET("IZL", SP_DOCUMENT))
+        @call IzlOpenSel::MSG_GEN_PATH_SET(".", SP_DOCUMENT);
 
     /* Doppelklick auf eine .IZL-Datei im GeoManager */
     if ((attachFlags & AAF_DATA_FILE_PASSED) && launchBlock) {
@@ -2044,6 +2111,23 @@ static Boolean OpenInEditor(DiskHandle diskHandle, const char *folderPath, const
 }
 
 /* ---- Dateiauswahl in IZL-Programmen ---- */
+
+/* ---- Einzeiliges Textfeld (single_line, 3.7) ---- */
+
+@method IzlTextClass, MSG_IZLT_SET_INDEX
+{
+    pself->ITXI_objectIndex = objectIndex;
+}
+
+/* ENTER im einzeiligen Feld: GenText schickt die Apply-Nachricht
+   ans Feld selbst; hier wird daraus derselbe Aufruf wie bei einem
+   Knopf-Klick (MSG_IZL_INVOKE mit der Objektnummer), der Kern
+   ruft dann die invokes-Funktion. Kein Umbruch im Feld, weil
+   GTA_SINGLE_LINE_TEXT gesetzt ist. */
+@method IzlTextClass, MSG_IZLT_APPLY
+{
+    @send process::MSG_IZL_INVOKE(pself->ITXI_objectIndex);
+}
 
 @method IzlFileSelClass, MSG_IZLFS_SET_INDEX
 {

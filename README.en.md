@@ -1,5 +1,7 @@
 # IZL 3 for FreeGEOS – new German and English edition
 
+> **Version 3.7.2** (28 December 2026): About box now reads “Programmed with the help of AI (Muse, ChatGPT and Claude)”; otherwise unchanged.
+
 [Deutsch](README.md) · Analysis (German): [docs/ANALYSE.md](docs/ANALYSE.md)
 
 IZL is a small, easy-to-learn scripting language that runs directly under
@@ -39,10 +41,22 @@ File names must fit the DOS 8.3 scheme (eight characters plus `.IZL`). Build ins
 
 ## Status
 
-Version 3.6.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.7.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.
+New in 3.7.1: main window starts at the upper left with a margin, the file selector starts in DOCUMENT\IZL if present (otherwise DOCUMENT), window size stays stable across show/hide (DEMO.IZL), AI credit line in About. New in 3.7: Bernd's extensive test and his two genuine `.IZT`
+files (thank you!) – ORRERY.IZT and MOVE.IZT now run: the original
+stores only the symbol number instead of an expression for
+`append text, bytearray;` (ORRERY) and sometimes writes fewer
+handles into the header than the file uses (MOVE); the loader now
+understands both, see `docs/IZT-FORMAT.md`. Plus Bernd's other
+points: umlauts from a byte array appear correctly in the text
+field, the start window is narrow and no longer visibly shrinks,
+a text field now holds **1024 characters** instead of 255, and
+there is a **single-line text field with ENTER**: `single_line;`
+in the object definition, ENTER triggers the `invokes` function
+instead of a line break (example `EINGABE.IZL`).
 New in 3.6.1: source restructuring only, behaviour unchanged
 (same pattern as Notensatz 2.0.1, thanks to Rainer, Jirka and
 Wilfried for the criticism): the user-interface implementation now

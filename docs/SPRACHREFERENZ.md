@@ -56,13 +56,21 @@ end;
 | `file` | Datei oder serielle Schnittstelle |
 | `filesel` | Dateiauswahl |
 
-Objektanweisungen: `display ausdruck; invokes funktion; hidden;
+Objektanweisungen: `display ausdruck; invokes funktion; hidden; single_line;
 position x, y; char_size b, h; pixel_size b, h; box; horizontal; vertical;
 top; bottom; hug_left; hug_right; center_h; center_v; wrap anzahl;`
 
 `position x, y;` setzt das Objekt von Anfang an an diese Stelle in
 seinem Elternobjekt (wie `move`, siehe unten); das Elternobjekt muss
 groß genug sein, z. B. mit `pixel_size` am `frame`.
+
+`single_line;` (seit 3.7, Bernds Wunsch; das alte IZL hatte kein
+solches Objekt) macht ein `text`-Objekt einzeilig: ENTER löst die
+`invokes`-Funktion aus statt eines Zeilenumbruchs im Feld, z. B.
+`text eingabe, haupt; single_line; char_size 30, 1; invokes nimm; end;`
+(Beispiel `EINGABE.IZL`). In einer `.IZT` steht es als `char_size`
+mit Höhe 1 plus `invokes`; ein `text`-Objekt mit Höhe 1 und
+Funktion aus einer alten `.IZT` bekommt es beim Laden ebenfalls.
 
 Ohne `invokes` ruft ein Objekt die Funktion gleichen Namens. Objektfelder
 (`button taste[6]`) rufen alle dieselbe Funktion; `invokersub` liefert den
@@ -113,7 +121,10 @@ light_blue light_green light_cyan light_red light_violet yellow white`
   bytegleich. Nur als Lese-Toleranz wird eine gültige UTF-8-Datei
   erkannt und umgesetzt; geschrieben wird trotzdem DOS-Format.
   Bytefelder und Zahlen bleiben roh. Ein Textobjekt hält unter
-  FreeGEOS höchstens 255 Zeichen.
+  FreeGEOS höchstens 1024 Zeichen (seit 3.7, vorher 255).
+  `append text, puffer, bytesread;` setzt die DOS-Bytes (CP850)
+  dabei in den GEOS-Zeichensatz um, Umlaute stehen richtig im
+  Feld; Bytefelder in Dateien bleiben roh.
 * Zahlenvariablen: 4 Bytes im GEOS-Format WWFixed (2 Byte Bruch, 2 Byte
   Ganzzahl); mit Anzahl 1–3 nur der Ganzzahlanteil.
 * Bytefelder als Ganzes: `get f, puffer;` `put f, puffer, 3;`

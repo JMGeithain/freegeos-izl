@@ -24,12 +24,13 @@ for prog in tests/*.izl; do
 done
 # .IZT-Rundlauf mit eigenen Beispielen (kein Originalmaterial):
 # token (Grundlagen), bytefeld (Bytefelder in .IZT, Bernds Fund)
-# und matrix (moeglichst viele Sprachmittel) als .IZT schreiben,
+# matrix (moeglichst viele Sprachmittel) und eingabe
+# (single_line + 1024 Zeichen, 3.7) als .IZT schreiben,
 # die .IZT laden und mit demselben Skript ausfuehren - die Ausgabe
 # muss gleich sein. Dazu eine abgeschnittene und eine falsche
 # .IZT: klare Meldung, kein Absturz.
 for lang in de en; do
-  for prog in token bytefeld matrix; do
+  for prog in token bytefeld matrix eingabe; do
     n=$((n+1))
     work=$(mktemp -d)
     (cd "$work" && "$BIN" -$lang -izt-out TOKEN.IZT "$OLDPWD/tests/$prog.izl" > /dev/null 2>&1 &&

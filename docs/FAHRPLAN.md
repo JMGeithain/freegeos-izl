@@ -87,6 +87,19 @@
       jetzt 40 Läufe. Bernds abbrechende `.IZT`-Dateien als
       Vorlage noch erbeten
 
+## Erledigt (Version 3.7)
+
+- [x] Bernds echte `.IZT`-Dateien ORRERY und MOVE laufen
+      (append mit Symbol in Satzfeld A ohne Ausdruck; Handles
+      hinter der Kopf-Tabellenanzahl per Heap-Scan; Fenster
+      gross genug fuer positionierte Objekte); Format-
+      Erkenntnisse in [IZT-FORMAT.md](IZT-FORMAT.md)
+- [x] Umlaute beim Bytefeld-append ins Textobjekt (CP850 nach
+      GEOS-Zeichensatz), Startfenster schmal („Kein Programm
+      geladen“), Textobjekte 1024 Zeichen, neues einzeiliges
+      Textobjekt `single_line;` mit ENTER-Ausloesung
+      (`tests/eingabe.izl`, Host-Tests jetzt 44 Laeufe)
+
 ## Offen für FreeGEOS
 
 - [ ] Dateiauswahl (`filesel`) im Emulator prüfen

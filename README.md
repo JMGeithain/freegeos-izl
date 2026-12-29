@@ -1,5 +1,7 @@
 # IZL 3 für FreeGEOS – neue deutsche und englische Fassung
 
+> **Version 3.7.2** (28. Dezember 2026): Info-Fenster um die Zeile „Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)“ ergänzt; sonst unverändert.
+
 [English](README.en.md) · [Analyse des Originals](docs/ANALYSE.md) ·
 [Sprachreferenz](docs/SPRACHREFERENZ.md) · [Fahrplan](docs/FAHRPLAN.md)
 
@@ -21,7 +23,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.6.1)
+## IZL für FreeGEOS (Version 3.7.1)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -77,6 +79,24 @@ eines IZL-Programms stehen im Menü *Programm*.
 Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechner,
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
+
+**Neu in 3.7.1:** Startfenster oben links mit Abstand, Dateiauswahl startet in DOCUMENT\IZL (falls vorhanden, sonst DOCUMENT), Fenstergröße bleibt nach show/hide stabil (DEMO.IZL), Info-Zeile zur KI-Hilfe. **Neu in 3.7:** Bernds ausgiebiger Test und seine beiden echten
+`.IZT`-Dateien (vielen Dank!) – ORRERY.IZT und MOVE.IZT laufen
+jetzt: Das Original speichert bei `append text, bytefeld;` nur die
+Symbolnummer statt eines Ausdrucks (ORRERY) und schreibt in den
+Dateikopf manchmal weniger Handles, als die Datei benutzt (MOVE);
+beides versteht der Lader jetzt, siehe `docs/IZT-FORMAT.md`.
+Dazu Bernds weitere Punkte: Umlaute aus einem Bytefeld stehen
+richtig im Textfeld („Grüße“ statt falscher Zeichen, DOS-CP850
+wird wie beim zeilenweisen `get` in den GEOS-Zeichensatz
+umgesetzt), das Startfenster ist schmal („Kein Programm geladen“)
+und schrumpft beim Programmstart nicht mehr sichtbar, ein
+Textfeld hält jetzt **1024 Zeichen** statt 255, und es gibt ein
+**einzeiliges Textfeld mit ENTER**: `single_line;` in der
+Objektdefinition, ENTER löst die `invokes`-Funktion aus statt
+eines Umbruchs (Beispiel `EINGABE.IZL`; in der `.IZT` steht es
+als `char_size` mit Höhe 1 plus `invokes`, ein eigenes Token
+hatte das Original dafür nicht).
 
 **Neu in 3.6.1:** Nur Umbau im Quelltext, Verhalten unverändert
 (Muster wie Notensatz 2.0.1, danke an Rainer, Jirka und Wilfried

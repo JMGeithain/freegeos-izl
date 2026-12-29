@@ -49,14 +49,6 @@
 /*  Kleine Hilfen: Zahlen aus der Datei, wachsender Textpuffer           */
 /* ===================================================================== */
 
-/* Lesehilfe: Die erste Haelfte liest eine .IZT (Kopf und Listen
- * pruefen, dann Variablen, Objekte und Funktionen als Quelltext
- * ausgeben), die zweite schreibt eine (Chunks sammeln, Saetze
- * und Listen erzeugen). Gemeinsam sind die kleinen Hilfen hier:
- * Wort lesen/schreiben (little-endian wie in der Datei),
- * GEOS-Float umrechnen und der wachsende Textpuffer Buf, in den
- * beide Richtungen schreiben. Fehler gehen immer als Text in
- * err zurueck, nie als Absturz. */
 static unsigned rd16(const unsigned char *d, long o)
 {
     return (unsigned)d[o] | ((unsigned)d[o + 1] << 8);
@@ -111,10 +103,6 @@ static void geos_float_put(unsigned char *b, double v)
 /* Wachsender Puffer fuer den zurueckuebersetzten Quelltext und fuer
  * die zu schreibende Datei. Unter GEOS bleibt er unter 64 KB, weil
  * LoadProgram Dateien ohnehin auf 60000 Byte begrenzt. */
-/* rd16/wr16 sind die einzigen Stellen, die die Bytefolge der
- * Datei kennen; rd16s liest vorzeichenbehaftet (Objekt-Eltern
- * und invokes koennen -1/-2 sein). Alle Positionen sind long,
- * damit auch eine grosse Datei auf 16-Bit-int nicht ueberlaeuft. */
 typedef struct { char *buf; long len, cap; int fail; } Buf;
 
 static void buf_put(Buf *b, const char *s, long n)
@@ -159,11 +147,6 @@ static void buf_quoted(Buf *b, const char *s)
 /*  Gelesene .IZT: Tabellen                                             */
 /* ===================================================================== */
 
-/* Buf waechst durch Verdoppeln; fail merkt sich einen
- * Speicherfehler, danach tun alle buf_*-Aufrufe nichts mehr und
- * der Aufrufer prueft einmal am Ende statt nach jedem Zeichen.
- * buf_num schreibt sprachneutral mit Punkt, weil der erzeugte
- * Quelltext vom Kern gelesen wird, nicht vom Benutzer. */
 #define IZT_MAX_FUNCS 256
 #define IZT_MAX_SYMS  512
 #define IZT_MAX_OBJS  512
@@ -189,11 +172,6 @@ typedef struct {
     char *err; int errmax;
 } Izt;
 
-/* Obergrenzen fuer die Listen: Sie fangen eine falsche
- * Startposition oder eine kaputte Datei ab, bevor Speicher
- * angefordert wird. 256 Funktionen, 512 Symbole und Objekte
- * liegen weit ueber den Vorlagen; woher die Zahlen stammen,
- * ist nicht vermerkt, sie sind Schutz, keine Formatgrenze. */
 static int izt_fail(Izt *z, const char *de, const char *en)
 {
     if (z->err && z->errmax > 0)
@@ -245,9 +223,43 @@ static const unsigned char *izt_chunk(Izt *z, unsigned handle, long *size)
     if (!handle) return 0;
     if (handle & 1) return 0;
     idx = (int)(handle / 2) - 6;
-    if (idx < 0 || idx >= z->nhandles) return 0;
-    off = (long)rd16(z->d, 16 + 2L * idx);
-    if (off < 16 || off + 4 > z->heap + 4) return 0;
+    if (idx < 0) return 0;
+    off = idx < z->nhandles ? (long)rd16(z->d, 16 + 2L * idx) : 0;
+    if (off < 16 || off + 4 > z->heap + 4) {
+        /* 3.7 (Bernds MOVE.IZT): Das Original schreibt in den Kopf
+         * manchmal weniger Handles, als die Datei wirklich benutzt
+         * (MOVE: 40 im Kopf, aber Handles 92/94 fuer die letzten
+         * Anweisungen der Funktion "down"). Die Chunks liegen dann
+         * trotzdem der Reihe nach im Heap. Darum als Rueckfall den
+         * Heap vom ersten Chunk an durchlaufen und mitzaehlen -
+         * streng geprueft (Groessen muessen in den Heap passen),
+         * damit eine kaputte Datei weiterhin eine Meldung gibt
+         * statt eines Absturzes. Erster Chunk ist Tabelleneintrag 2,
+         * sonst der Anfang hinter der Tabelle. */
+        long scanOff = z->nhandles > 2 ? (long)rd16(z->d, 16 + 4) : 0;
+        int scanIdx;
+        if (scanOff < 16 || scanOff + 4 > z->heap + 4)
+            scanOff = (16 + 2L * z->nhandles + 1) & ~1L;
+        off = 0;
+        for (scanIdx = 2; scanOff + 4 <= z->heap + 4; scanIdx++) {
+            long scanSize;
+            /* Solange die Tabelle Eintraege hat, an ihr ausrichten
+             * (ORRERY: Chunks nicht streng der Reihe nach); erst
+             * hinter der Tabelle zaehlt der reine Heap-Lauf. Die
+             * Schrittweite ist die auf 4 gerundete Chunkgroesse
+             * (an MOVE.IZT und ORRERY.IZT nachgemessen). */
+            if (scanIdx < z->nhandles) {
+                long tableOff = (long)rd16(z->d, 16 + 2L * scanIdx);
+                if (tableOff >= 16 && tableOff + 4 <= z->heap + 4)
+                    scanOff = tableOff;
+            }
+            scanSize = (long)rd16(z->d, scanOff + 2);
+            if (scanSize < 2 || scanOff + 2 + scanSize > z->heap + 4) break;
+            if (scanIdx == idx) { off = scanOff; break; }
+            scanOff += (scanSize + 3) & ~3L;
+        }
+        if (!off) return 0;
+    }
     sz = (long)rd16(z->d, off + 2);
     if (sz < 2 || off + 2 + sz > z->heap + 4) return 0;
     if (size) *size = sz - 2;
@@ -401,12 +413,6 @@ int izl_izt_is(const unsigned char *d, long len)
  * 0x80+Symbolnummer stehen (ausserhalb von Zeichenketten). Das
  * Anfuehrungszeichen in einer Zeichenkette steht als 0xFD darin
  * (in POKRSLOT bewiesen). Alles andere ist schon Quelltext. */
-/* Die Tabellen der gelesenen Datei: Funktionen mit erstem und
- * letztem Satz, Symbole mit Typ, Zahlenwert und Chunk, Objekte
- * mit Anzahl, Typ, Eltern, invokes und hidden. Namen stehen
- * schon umgeschrieben darin (read_name), damit der erzeugte
- * Quelltext gueltige Namen hat. Izt buendelt Datei, Tabellen
- * und Fehlerziel; german waehlt die Meldungssprache. */
 static int izt_expr(Izt *z, Buf *b, unsigned handle)
 {
     long size, i;
@@ -441,11 +447,6 @@ static int izt_expr(Izt *z, Buf *b, unsigned handle)
 }
 
 /* Objektverweis "name" oder "name[indexausdruck]" */
-/* izt_expr uebersetzt einen Ausdrucks-Chunk Zeichen fuer
- * Zeichen zurueck: Namensbytes werden wieder Namen, in
- * Zeichenketten werden Anfuehrungszeichen, Rueckstrich und
- * Umbruch zu Escapes. Ein Namensbyte ausserhalb der
- * Symbolliste ist ein Dateifehler mit Meldung. */
 static int izt_objref(Izt *z, Buf *b, int obj, unsigned idxhandle)
 {
     /* Negativ heisst im Original vermutlich "invoker" (das gerade
@@ -509,10 +510,6 @@ static const char *obj_type_name(int t)
  * Satzaufbau: Typ, A (Symbol/Attribut), B (Objekt/Funktion oder
  * -99), Ausdruck, Indexausdruck, Objektindexausdruck, naechster
  * Satz, Sprungziel, naechster Satz. */
-/* izt_objref schreibt einen Objektverweis; der Indexausdruck
- * steht in einem eigenen Chunk und wird in eckige Klammern
- * gesetzt. Negative Objektnummer heisst vermutlich invoker
- * (siehe Kommentar dort) und wird so ausgegeben. */
 static int izt_stmt(Izt *z, Buf *b, const unsigned char *s)
 {
     int type = (int)rd16(s, 2);
@@ -547,7 +544,13 @@ static int izt_stmt(Izt *z, Buf *b, const unsigned char *s)
         buf_str(b, type == T_PUT ? "put " : "append ");
         if (!izt_objref(z, b, bb, e3)) return 0;
         buf_str(b, ", ");
-        if (!izt_expr(z, b, e1)) return 0;
+        /* 3.7 (Bernds ORRERY.IZT): Steht als Wert nur eine einzelne
+         * Variable/ein Bytefeld (append exptxt, crlf;), speichert
+         * das Original keinen Ausdrucks-Chunk, sondern die
+         * Symbolnummer in Feld A und e1 = 0. Bis 3.6.1 meldete der
+         * Lader dafuer "Ausdruck fehlt". */
+        if (!e1 && a > 0 && a < z->nsyms) buf_str(b, z->syms[a].name);
+        else if (!izt_expr(z, b, e1)) return 0;
         if (e2) { buf_str(b, ", "); if (!izt_expr(z, b, e2)) return 0; }
         break;
     case T_CALL:
@@ -658,11 +661,6 @@ badtype:
  * Byte hat wie Zellen (roh statt GEOS-Floats) als Bytefeld, und
  * ein Bytefeld (Typ 5), dessen Inhalt als GEOS-Floats vorliegt.
  * Fehlende Feldinhalte werden mit Nullen ersetzt statt abzubrechen. */
-/* izt_stmt macht aus einem 20-Byte-Satz eine Quelltextzeile.
- * Jeder Anweisungstyp hat seine Feldbelegung (Ziel, Objekt,
- * Ausdrucks-Chunks); unbekannte Typen und Verweise ausserhalb
- * der Listen geben eine Meldung mit dem Verursacher statt
- * eines halben Programms. */
 static int izt_variables(Izt *z, Buf *b)
 {
     static const char *builtins[] = {
@@ -741,16 +739,22 @@ static int izt_variables(Izt *z, Buf *b)
     return 1;
 }
 
+/* Gibt es eine Funktion dieses Namens? (Objekt ohne invokes ruft
+ * die Funktion gleichen Namens.) */
+static int izt_has_function(Izt *z, const char *name)
+{
+    int i;
+    for (i = 0; i < z->nfuncs; i++)
+        if (!izl_stricmp(z->funcs[i].name, name)) return 1;
+    return 0;
+}
+
 /* Objekte samt Modifikationen. Die Modliste steht am Dateiende in
  * Definitionsreihenfolge; jeder Eintrag nennt sein Objekt. display
  * mit Text traegt Laenge+Text, display auf einem value-Objekt mit
  * direkt einen GEOS-Float statt Laenge+Text. Geometrie mit Zahlen
  * (position, char_size, pixel_size) traegt zwei Floats, wrap einen.
  * Nullbytes am Ende sind Fuellbytes des Originals. */
-/* izt_variables gibt den variables-Abschnitt aus: Skalare mit
- * Anfangswert, Felder mit allen Zellen aus ihrem Chunk.
- * Bytefelder werden an der Chunk-Groesse erkannt (ein Byte je
- * Zelle statt zehn), siehe Kommentar im Code. */
 static int izt_objects(Izt *z, Buf *b)
 {
     long p = z->mods;
@@ -760,7 +764,17 @@ static int izt_objects(Izt *z, Buf *b)
     int unknown_type = -1;
     const char *unknown_name = 0;
     Buf *mods = (Buf *)izl_alloc(sizeof(Buf) * (unsigned)(z->nobjs ? z->nobjs : 1));
-    if (!mods) return izt_fail(z, "Nicht genug Speicher.", "Out of memory.");
+    /* char_size-Hoehe je Objekt merken: Ein text-Objekt mit Hoehe 1
+       und invokes-Funktion ist das einzeilige Eingabefeld (3.7,
+       single_line) - so steht es auch in der .IZT, ein eigenes
+       Token dafuer hatte das Original nicht (an ORRERY/MOVE kein
+       solches Objekt gefunden). */
+    int *charHeights = (int *)izl_alloc(sizeof(int) * (unsigned)(z->nobjs ? z->nobjs : 1));
+    if (!mods || !charHeights) {
+        izl_mfree(mods); izl_mfree(charHeights);
+        return izt_fail(z, "Nicht genug Speicher.", "Out of memory.");
+    }
+    for (i = 0; i < z->nobjs; i++) charHeights[i] = 0;
     while (p + 4 <= z->len) {
         int type = (int)rd16(z->d, p);
         int obj = (int)rd16(z->d, p + 2);
@@ -803,6 +817,8 @@ static int izt_objects(Izt *z, Buf *b)
             buf_str(mb, ", ");
             buf_num(mb, geos_float(z->d + p + 10));
             buf_str(mb, ";\n");
+            if (type == T_CHARSIZE)
+                charHeights[obj] = (int)(geos_float(z->d + p + 10) + 0.5);
             p += 20;
             break;
         case T_WRAP:
@@ -861,6 +877,10 @@ static int izt_objects(Izt *z, Buf *b)
         } /* ungueltiges Elternobjekt: ohne Eltern weiter statt Abbruch */
         buf_str(b, ";\n");
         if (mods[i].buf) buf_put(b, mods[i].buf, mods[i].len);
+        if (o->type == T_TEXT && charHeights[i] == 1 &&
+            ((o->invokes >= 0 && o->invokes < z->nfuncs) ||
+             izt_has_function(z, o->name)))
+            buf_str(b, "  single_line;\n");
         if (o->hidden) buf_str(b, "  hidden;\n");
         if (o->invokes >= 0 && o->invokes < z->nfuncs) {
             /* Nur ausgeben, wenn die Funktion anders heisst als das
@@ -874,11 +894,11 @@ static int izt_objects(Izt *z, Buf *b)
         buf_str(b, "end;\n\n");
     }
     for (i = 0; i < z->nobjs; i++) izl_mfree(mods[i].buf);
-    izl_mfree(mods);
+    izl_mfree(mods); izl_mfree(charHeights);
     return 1;
 unknown:
     for (i = 0; i < z->nobjs; i++) izl_mfree(mods[i].buf);
-    izl_mfree(mods);
+    izl_mfree(mods); izl_mfree(charHeights);
     if (unknown_name)
         return izt_fail_what(z,
             "Diese .IZT-Datei enth\212lt bei Objekt %s eine Angabe, die IZL 3 noch nicht kennt.",
@@ -890,7 +910,7 @@ unknown:
         0, unknown_type);
 bad:
     for (i = 0; i < z->nobjs; i++) izl_mfree(mods[i].buf);
-    izl_mfree(mods);
+    izl_mfree(mods); izl_mfree(charHeights);
     return izt_fail(z, "Besch\212digte .IZT-Datei: Objektangaben passen nicht.",
                        "Damaged .IZT file: bad object settings.");
 }
@@ -898,10 +918,6 @@ bad:
 /* Funktionen: Die Saetze stehen in Quelltextreihenfolge im Heap,
  * Ausdrucks-Chunks dazwischen. Erster und letzter Satz stehen in
  * der Funktionsliste. */
-/* izt_objects gibt die Objektdefinitionen aus. Die
- * Modifikationen (display, Geometrie, Ausrichtung) stehen als
- * eigene Liste am Dateiende und werden erst je Objekt
- * gesammelt, dann unter die passende Definition geschrieben. */
 static int izt_functions(Izt *z, Buf *b)
 {
     int i;
@@ -943,10 +959,6 @@ static int izt_functions(Izt *z, Buf *b)
 
 /* .IZT in Quelltext zurueckuebersetzen. Ergebnis mit izl_izt_free
  * freigeben; bei Fehler 0 und Meldung in err. */
-/* izt_functions folgt der Satzkette jeder Funktion und gibt
- * die Saetze in Quelltextreihenfolge aus; ein fehlendes end
- * wird ergaenzt, damit der Kern die Funktion annimmt. Die
- * Schutzzaehlung gegen Endlos-Ketten steht im Code. */
 char *izl_izt_decompile(const unsigned char *d, long len, int german,
                         char *err, int errmax)
 {
@@ -957,7 +969,7 @@ char *izl_izt_decompile(const unsigned char *d, long len, int german,
     z.d = d; z.len = len; z.german = german; z.err = err; z.errmax = errmax;
     if (err && errmax > 0) err[0] = 0;
     if (!izt_parse(&z)) { izt_free_tables(&z); return 0; }
-    buf_str(&b, "# Aus einer .IZT-Token-Datei zurueck\237bersetzt (IZL 3.6)\n\n");
+    buf_str(&b, "# Aus einer .IZT-Token-Datei zurueck\237bersetzt (IZL 3.7)\n\n");
     if (!izt_variables(&z, &b) || !izt_objects(&z, &b) ||
         !izt_functions(&z, &b) || b.fail) {
         if (b.fail && err && errmax > 0 && !err[0])
@@ -988,10 +1000,6 @@ typedef struct {
     int fail;
 } Chunks;
 
-/* izl_izt_decompile ist der Eingang des Lesens: pruefen, dann
- * Variablen, Objekte, Funktionen in dieser Reihenfolge in
- * einen Puffer schreiben. Bei Fehler wird der Puffer verworfen
- * und nur die Meldung zurueckgegeben. */
 static unsigned chunk_add(Chunks *cs, const unsigned char *data, long size)
 {
     long total = 2 + size;              /* Groessenwort + Daten */
@@ -1025,11 +1033,6 @@ static unsigned chunk_add(Chunks *cs, const unsigned char *data, long size)
     if (cs->heap.fail) cs->fail = 1;
     return handle;
 }
-/* chunk_add haengt einen Chunk an den Heap: zwei Byte Vorspann,
- * Groessenwort, Daten, auf gerade Laenge aufgefuellt. Die
- * Positionen in offs sind erst relativ zum Heap-Anfang, weil
- * die Tabellengroesse (und damit der Heap-Anfang in der Datei)
- * erst am Ende feststeht; das Handle folgt aus dem Index. */
 static unsigned chunk_text(Chunks *cs, const char *s)
 {
     return chunk_add(cs, (const unsigned char *)s, (long)strlen(s) + 1);
@@ -1045,8 +1048,6 @@ typedef struct {
     int fail;
 } ExprW;
 
-/* chunk_text ist chunk_add fuer eine Zeichenkette samt
- * abschliessender Null. */
 static void expr_write(ExprW *w, int node)
 {
     Node *n;
@@ -1143,12 +1144,6 @@ static void expr_write(ExprW *w, int node)
  * Zeichen und mehr als 122 Variablen (Namensbyte im Ausdruck)
  * kann das alte Format nicht; dann gibt es eine Meldung mit dem
  * konkreten Grund statt einer kaputten Datei. */
-/* expr_write ist das Gegenstueck zu izt_expr: Aus dem
- * Ausdrucksbaum des Kerns wird Token-Text, Variablen als
- * Namensbyte, Teilausdruecke geklammert. fail meldet, was das
- * alte Format nicht kann (z. B. zu viele Variablen); der
- * Aufrufer macht daraus eine Meldung statt einer kaputten
- * Datei. symmap bildet Kernsymbole auf IZT-Nummern ab. */
 int izl_izt_write(IzlInterp *ip, unsigned char **out, long *outlen,
                   char *err, int errmax)
 {
@@ -1533,10 +1528,15 @@ int izl_izt_write(IzlInterp *ip, unsigned char **out, long *outlen,
                     geos_float_put(rec + 4, o->wrap);
                     buf_put(&tail,(const char*)rec,14);
                 }
-                if (o->cw || o->ch) {
+                /* single_line (3.7) steht in der .IZT als
+                   char_size mit Hoehe 1 plus invokes im
+                   Objektensatz - ein eigenes Token hatte das
+                   Original nicht. Ohne eigene char_size wird
+                   30x1 geschrieben, damit ENTER erhalten bleibt. */
+                if (o->cw || o->ch || (o->flags & IZL_F_SINGLE)) {
                     wr16(rec,0,T_CHARSIZE); wr16(rec,2,(unsigned)def);
-                    geos_float_put(rec + 4, o->cw);
-                    geos_float_put(rec + 14, o->ch);
+                    geos_float_put(rec + 4, o->cw ? o->cw : 30);
+                    geos_float_put(rec + 14, (o->flags & IZL_F_SINGLE) ? 1 : o->ch);
                     buf_put(&tail,(const char*)rec,24);
                 }
                 if (o->pw || o->ph) {
