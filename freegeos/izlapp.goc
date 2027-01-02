@@ -58,6 +58,17 @@
 /* Schnittstelle: Klassen und Nachrichten (nur Deklarationen) */
 @include "izlapp.goh"
 
+/* Hilfe (seit 3.7.3): Langname der Hilfedatei in USERDATA\HELP, hoechstens
+ * 32 Zeichen. Sie steht einmal an der Anwendung; Fenster und Dialoge nennen
+ * mit ATTR_GEN_HELP_CONTEXT nur noch ihr Thema. Fragezeichen und F1 macht
+ * daraus die Oberflaeche selbst: Sie sucht vom Objekt mit dem Fokus nach
+ * oben, bis sie ein Thema findet. Quellen: hilfe/izl-de.txt, izl-en.txt */
+@ifdef IZL_EN
+#define HELP_FILE "IZL Help"
+@else
+#define HELP_FILE "IZL Hilfe"
+@endif
+
 #define MAX_DRAW_OPS 400     /* Zeichenbefehle je graphic-Objekt */
 
 /* Lesehilfe: Diese Datei ist die ganze GEOS-Oberflaeche von IZL.
@@ -88,6 +99,7 @@
                            @IzlMiniIconMoniker };
     GI_comp = @IzlPrimary;
     gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @IzlPrimary;
+    ATTR_GEN_HELP_FILE = HELP_FILE;
 }
 
 @ifdef IZL_EN
@@ -123,6 +135,7 @@
     HINT_SIZE_WINDOW_AS_DESIRED;
     HINT_POSITION_WINDOW_AT_RATIO_OF_PARENT = {
         SWSS_RATIO | PCT_5, SWSS_RATIO | PCT_5 };
+    ATTR_GEN_HELP_CONTEXT = "TOC";          /* Inhaltsverzeichnis */
 }
 
 @object GenInteractionClass IzlFileMenu = {
@@ -266,6 +279,7 @@
     GI_visMoniker = "IZL-Programm \232ffnen";
 @endif
     GI_comp = @IzlOpenSel, @IzlOpenOK, @IzlOpenCancel;
+    ATTR_GEN_HELP_CONTEXT = "Oeffnen";
     /* GA_KBD_SEARCH_PATH auch am Dialog selbst: Die Oberflaeche sucht
        das ESC-Tastenkuerzel des Abbrechen-Knopfs nur in gekennzeichneten
        Zweigen. Auf Johannes' UI (CUA/ISUI) reichte IC_DISMISS allein
@@ -340,6 +354,7 @@
     GI_visMoniker = "Neues IZL-Programm";
 @endif
     GI_comp = @IzlNewName, @IzlNewHint, @IzlNewOK, @IzlNewCancel;
+    ATTR_GEN_HELP_CONTEXT = "Neu";
     GI_attrs = @default | GA_KBD_SEARCH_PATH;   /* ESC-Suche, siehe IzlOpenDialog */
     GII_visibility = GIV_DIALOG;
     GII_type = GIT_COMMAND;
@@ -410,6 +425,7 @@
     GI_visMoniker = "IZL-Meldungen";
 @endif
     GI_comp = @IzlLogText, @IzlLogClear, @IzlLogClose;
+    ATTR_GEN_HELP_CONTEXT = "Meldungen";
     /* GA_KBD_SEARCH_PATH, damit die Oberflaeche das ESC-Tastenkuerzel
        des OK-Knopfs (IzlLogClose) in diesem Zweig ueberhaupt sucht.
        Dieser Dialog ist nicht modal (Meldungen sollen neben dem
@@ -468,17 +484,17 @@
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.2 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.3 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
 @object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmed with the help of AI (Muse, ChatGPT and Claude)"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.2 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.3 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
 @object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 @endif
 @object GenGlyphClass IzlAboutLogoGlyph = { GI_visMoniker = list { @IzlAboutLogo }; }
-@object GenGlyphClass IzlAboutLine4 = { GI_visMoniker = "2026 \xa9 by M\x9allerjaner"; }
+@object GenGlyphClass IzlAboutLine4 = { GI_visMoniker = "2026-27 \xa9 by M\x9allerjaner"; }
 @object GenGlyphClass IzlAboutLine5 = { GI_visMoniker = "Johannes M\x9aller, Syhra"; }
 @object GenTriggerClass IzlAboutOK = {
     GI_visMoniker = @VMO_CANCEL, "OK";

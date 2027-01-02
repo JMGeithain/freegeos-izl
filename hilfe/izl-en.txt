@@ -1,0 +1,175 @@
+# TOC | IZL – Help
+IZL is a small script language for GEOS. A few lines are enough for buttons, menu items, input fields and simple graphics. Programs written for IZL 2.0 still run.
+> Opening a program -> Oeffnen
+> Writing a new program -> Neu
+> An example -> Beispiel
+> How a program is built -> Aufbau
+> Objects -> Objekte
+> Arranging objects -> Anordnen
+> Statements -> Anweisungen
+> Graphics and sound -> Grafik
+> Files -> Dateien
+> Calculating and comparing -> Rechnen
+> Functions -> Funktionen
+> Number formats -> Zahlen
+> Messages and errors -> Meldungen
+> Menu and keys -> Tasten
+
+# Oeffnen | Opening a program
+1. Choose **File, Open Program** or press Ctrl+O.
+2. Select the file and click **Open**.
+IZL shows programs (.IZL) and the old token files (.IZT) of IZL 2.0. The window becomes as large as the program needs.
+**Restart Program** (Ctrl+R) reads the file again. **Close Program** closes the program, IZL stays open.
+**Save as .IZT** writes a token file next to the program. For this, names may have up to 10 characters, and up to 122 variables are allowed.
+
+# Neu | Writing a new program
+1. Choose **File, New Program** or press Ctrl+N.
+2. Enter a name of up to 8 characters and click **Create**.
+3. IZL creates the file in DOCUMENT\IZL-APPS with a small example in it. The Text Editor opens it.
+4. Change the text and save it.
+5. In IZL choose **File, Restart Program** or press Ctrl+R.
+Next: [An example](Beispiel)
+
+# Beispiel | An example
+This program counts how often you press the button:
+variables;
+count = 0;
+end;
+frame main; vertical; box; end;
+label info, main; display "Nothing yet"; end;
+button press, main; display "Press me"; end;
+function press;
+count = count + 1;
+put info, "Pressed: " & string(count);
+end;
+* **variables** creates the variables.
+* **frame, label** and **button** are objects. The name after the comma says where they are placed.
+* **function press** runs when the button is clicked, because both have the same name.
+
+# Aufbau | How a program is built
+1. **variables; ... end;** the variables
+2. the objects, each closed with **end;**
+3. the functions: **function name; ... end;**
+**Rules**
+* Every statement ends with a semicolon.
+* A comment starts with # and runs to the end of the line.
+* Upper and lower case make no difference. Names have up to 32 characters: letters, digits and _.
+* Variables and objects must be defined before they are used. Functions may follow later.
+* **function startup** runs right after loading.
+**Arrays**
+* list[10]; creates ten values, counted from 0.
+* bytes[3] = $13, 10; creates a byte array. The last value fills the rest.
+
+# Objekte | Objects
+An object starts with its type and its name, followed by the object it is placed in: button ok, main; display "OK"; end;
+* **frame:** holds other objects
+* **button:** button
+* **menu_item:** item in the Program menu
+* **label:** fixed text
+* **text:** input field, up to 1024 characters
+* **value:** number field with arrows
+* **graphic:** drawing area
+* **file:** file
+* **filesel:** file selector
+**On a click**
+* The function with the same name as the object runs.
+* **invokes name;** names a different function.
+* **invoker** tells which object it was, **invokersub** the number within an array such as button key[6].
+Next: [Arranging objects](Anordnen)
+
+# Anordnen | Arranging objects
+These settings are written between the name of the object and **end;**
+* **display** text or value to show
+* **horizontal, vertical:** children side by side or one below the other
+* **box:** line around the frame
+* **center_h, center_v:** centered
+* **hug_left, hug_right, top, bottom:** at the edge
+* **wrap** n: new line after n objects
+* **char_size** w, h: size in characters
+* **pixel_size** w, h: size in pixels
+* **position** x, y: fixed place in the frame. Give the frame enough room with pixel_size.
+* **single_line:** text field with one line, Enter runs the function
+* **hidden:** not visible at first
+
+# Anweisungen | Statements
+* **name = value;** assign a value
+* **if** condition; ... **else;** ... **end_if;**
+* **while** condition; ... **end_while;**
+* **call** function; call a function
+* **get** object, variable; read from an object
+* **put** object, value; write to an object
+* **append** text, value; add to a text
+* **show** object; and **hide** object;
+* **move** object, x, y; move to another place
+* **timer** object, ticks; run the object's function later. 60 ticks are one second.
+
+# Grafik | Graphics and sound
+Drawing takes place in an object of the type **graphic** with pixel_size.
+* **set** g, pen, x, y; move the pen
+* **set** g, pen_color, "red"; line color
+* **set** g, pen_width, 3; line width, 1 to 255 pixels
+* **set** g, fill_color, "blue"; fill color
+* **draw** g, line, w, h; line from the pen, the pen moves along
+* **draw** g, rectangle, w, h; and **draw** g, ellipse, w, h; outline
+* **fill** g, rectangle, w, h; and **fill** g, ellipse, w, h; filled
+**Colors** in quotation marks: black, blue, green, cyan, red, violet, brown, light_gray, dark_gray, light_blue, light_green, light_cyan, light_red, light_violet, yellow, white or 0 to 15.
+**Sound**
+* **play** error; plays a system sound: error, warning, notify, no_input, key_click or alarm. WAV files do not work.
+
+# Dateien | Files
+First create an object: file f; end;
+* **open** f, "TEXT.TXT"; open, **close** f; close
+* **get** f, line; read one line
+* **get** f, buffer, n; read exactly n characters
+* **put** f, value; write
+* **seek_start, seek_here, seek_end** f, n; choose the position in the file
+* **copy** a, b; **rename** a, b; **delete** a; **setdir** path;
+**bytesread** tells how much was read. **error_code** holds the result of copy, rename, delete and setdir.
+Text files use the DOS format. IZL converts special characters when reading and writing. Serial ports are not supported yet.
+
+# Rechnen | Calculating and comparing
+* **+ - * /** basic arithmetic, **^** power
+* **x%** percent, **a % b** remainder
+* **&** joins texts. Numbers become text.
+* **= <> < > <= >=** compare and return 1 or 0. In texts, upper and lower case are equal.
+* **eval**("2 + 3") calculates a text.
+See also: [Functions](Funktionen)
+
+# Funktionen | Functions
+**Math:** abs, exp, fact, int, ln, log, mod, product, round, sqrt, sum, trunc
+**Angles:** sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh, degrees, radians, pi
+**Statistics:** avg, max, min, std, stdp, random, randomn(n)
+**Logic:** and, or, true, false, choose, iserr, err
+**Text:** char, clean, code, exact, find, left, length, lower, mid, proper, repeat, replace, right, string, trim, upper, value, format
+**Date and time:** date, datevalue, day, month, year, weekday, time, timevalue, hour, minute, second, now, today
+**Finance:** cterm, ddb, fv, irr, npv, pmt, pv, rate, sln, syd, term
+**Good to know**
+* find, mid and replace count from 0.
+* randomn(6) returns 0 to 5.
+* weekday returns 1 for Sunday.
+* Whole arrays are allowed: sum(list).
+
+# Zahlen | Number formats
+**In the program text** and on the screen, IZL English uses a decimal point: 3.5. A comma separates several values: left(s, 3).
+**When typing**, you can enter 3.5 and 1,234.5.
+**format**(1234.5, 2) returns 1,234.50.
+The German version of IZL shows 3,5 instead. The program text is the same in both versions.
+
+# Meldungen | Messages and errors
+* If IZL finds an error, a message tells you the reason.
+* **File, Messages** shows all messages again. **Clear** empties the list.
+* **Trace Statements** writes every executed statement to the messages. This shows what a program is doing.
+* A program file may be up to 60000 bytes long.
+
+# Tasten | Menu and keys
+* **Ctrl+N:** new program
+* **Ctrl+O:** open program
+* **Ctrl+R:** restart program
+* **Esc:** close a window
+* **F1:** this help
+The menu items of a program are in the menu **Program**.
+**Entries in GEOS.INI**, if you need them:
+[IZL]
+IZL_DIR = C:\ENSEMBLE\DOCUMENT\IZL
+autostart = C:\ENSEMBLE\DOCUMENT\IZL\MWST.IZL
+IZL_DIR is the folder where the file selector starts. autostart loads a program when IZL starts.

@@ -1,5 +1,9 @@
 # IZL 3 for FreeGEOS – new German and English edition
 
+> **Version 3.7.3** (2 January 2027): IZL now has its own help in German and
+> English. Copy `freegeos/fertig/IZLHELP.000` (English) and/or `IZLHILFE.000`
+> (German) to `USERDATA\HELP`; the question mark in the title bar and F1 open it.
+
 > **Version 3.7.2** (28 December 2026): About box now reads “Programmed with the help of AI (Muse, ChatGPT and Claude)”; otherwise unchanged.
 
 [Deutsch](README.md) · Analysis (German): [docs/ANALYSE.md](docs/ANALYSE.md)
@@ -41,7 +45,7 @@ File names must fit the DOS 8.3 scheme (eight characters plus `.IZL`). Build ins
 
 ## Status
 
-Version 3.7.1 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.7.3 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.

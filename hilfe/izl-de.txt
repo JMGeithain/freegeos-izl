@@ -1,0 +1,177 @@
+# TOC | IZL – Hilfe
+IZL ist eine kleine Skriptsprache für GEOS. Mit wenigen Zeilen entstehen Knöpfe, Menüpunkte, Eingabefelder und einfache Grafik. Programme für IZL 2.0 laufen weiter.
+> Ein Programm öffnen -> Oeffnen
+> Ein neues Programm schreiben -> Neu
+> Ein Beispiel -> Beispiel
+> Aufbau eines Programms -> Aufbau
+> Objekte -> Objekte
+> Objekte anordnen -> Anordnen
+> Anweisungen -> Anweisungen
+> Grafik und Klang -> Grafik
+> Dateien -> Dateien
+> Rechnen und vergleichen -> Rechnen
+> Funktionen -> Funktionen
+> Zahlen mit Komma -> Zahlen
+> Meldungen und Fehler -> Meldungen
+> Menü und Tasten -> Tasten
+
+# Oeffnen | Ein Programm öffnen
+1. Wähle **Datei, Programm öffnen** oder drück Strg+O.
+2. Such die Datei aus und klick auf **Öffnen**.
+IZL zeigt Programme (.IZL) und die alten Token-Dateien (.IZT) von IZL 2.0. Das Fenster wird so groß, wie das Programm es braucht.
+**Neu starten** (Strg+R) liest die Datei noch einmal ein. **Programm beenden** schließt das Programm, IZL bleibt offen.
+**Als .IZT speichern** legt neben dem Programm eine Token-Datei an. Dafür dürfen Namen höchstens 10 Zeichen lang sein, und es sind höchstens 122 Variablen erlaubt.
+
+# Neu | Ein neues Programm schreiben
+1. Wähle **Datei, Neues Programm** oder drück Strg+N.
+2. Gib einen Namen mit höchstens 8 Zeichen ein und klick auf **Anlegen**.
+3. IZL legt die Datei in DOCUMENT\IZL-APPS an, mit einem kleinen Beispiel darin. Der Text-Editor öffnet sie.
+4. Ändere den Text und speichere ihn.
+5. Wähle in IZL **Datei, Neu starten** oder drück Strg+R.
+Weiter: [Ein Beispiel](Beispiel)
+
+# Beispiel | Ein Beispiel
+Dieses Programm zählt, wie oft du den Knopf drückst:
+variables;
+zahl = 0;
+end;
+frame haupt; vertical; box; end;
+label anzeige, haupt; display "Noch nichts"; end;
+button knopf, haupt; display "Drück mich"; end;
+function knopf;
+zahl = zahl + 1;
+put anzeige, "Gedrückt: " & string(zahl);
+end;
+* **variables** legt die Variablen an.
+* **frame, label** und **button** sind Objekte. Hinter dem Komma steht, worin sie liegen.
+* **function knopf** läuft, wenn jemand auf den Knopf klickt, weil beide gleich heißen.
+
+# Aufbau | Aufbau eines Programms
+1. **variables; ... end;** die Variablen
+2. die Objekte, jedes mit **end;** am Schluss
+3. die Funktionen: **function name; ... end;**
+**Regeln**
+* Jede Anweisung endet mit einem Strichpunkt.
+* Nach # steht ein Kommentar bis zum Ende der Zeile.
+* Groß- und Kleinschreibung ist egal. Namen haben bis zu 32 Zeichen: Buchstaben, Ziffern und _.
+* Variablen und Objekte müssen vor ihrer Verwendung dastehen, Funktionen dürfen später kommen.
+* **function startup** läuft gleich nach dem Laden.
+**Felder**
+* liste[10]; legt zehn Werte an, gezählt ab 0.
+* bytes[3] = $13, 10; legt ein Bytefeld an. Der letzte Wert füllt den Rest.
+
+# Objekte | Objekte
+Ein Objekt beginnt mit seiner Art und seinem Namen, danach das Objekt, in dem es liegt: button ok, haupt; display "OK"; end;
+* **frame:** Rahmen, der andere Objekte aufnimmt
+* **button:** Knopf
+* **menu_item:** Punkt im Menü Programm
+* **label:** feste Beschriftung
+* **text:** Eingabefeld, bis 1024 Zeichen
+* **value:** Zahlenfeld mit Pfeilen
+* **graphic:** Zeichenfläche
+* **file:** Datei
+* **filesel:** Dateiauswahl
+**Beim Klick**
+* Es läuft die Funktion mit dem Namen des Objekts.
+* **invokes name;** nennt eine andere Funktion.
+* **invoker** sagt, welches Objekt es war, **invokersub** die Nummer in einem Feld wie button taste[6].
+Weiter: [Objekte anordnen](Anordnen)
+
+# Anordnen | Objekte anordnen
+Diese Angaben stehen zwischen dem Namen des Objekts und **end;**
+* **display** Text oder Wert, der zu sehen ist
+* **horizontal, vertical:** Kinder nebeneinander oder untereinander
+* **box:** Linie um den Rahmen
+* **center_h, center_v:** in der Mitte
+* **hug_left, hug_right, top, bottom:** am Rand
+* **wrap** n: nach n Objekten umbrechen
+* **char_size** b, h: Größe in Zeichen
+* **pixel_size** b, h: Größe in Punkten
+* **position** x, y: feste Stelle im Rahmen. Gib dem Rahmen dafür mit pixel_size genug Platz.
+* **single_line:** einzeiliges Textfeld, die Eingabetaste löst die Funktion aus
+* **hidden:** zuerst unsichtbar
+
+# Anweisungen | Anweisungen
+* **name = wert;** Wert zuweisen
+* **if** bedingung; ... **else;** ... **end_if;**
+* **while** bedingung; ... **end_while;**
+* **call** funktion; Funktion aufrufen
+* **get** objekt, variable; aus einem Objekt lesen
+* **put** objekt, wert; in ein Objekt schreiben
+* **append** text, wert; an einen Text anhängen
+* **show** objekt; und **hide** objekt; zeigen und verstecken
+* **move** objekt, x, y; an eine andere Stelle setzen
+* **timer** objekt, ticks; Funktion des Objekts später auslösen. 60 Ticks sind eine Sekunde.
+
+# Grafik | Grafik und Klang
+Gezeichnet wird in einem Objekt der Art **graphic** mit pixel_size.
+* **set** g, pen, x, y; Stift an eine Stelle setzen
+* **set** g, pen_color, "red"; Farbe der Linien
+* **set** g, pen_width, 3; Strichstärke, 1 bis 255 Punkte
+* **set** g, fill_color, "blue"; Farbe der Flächen
+* **draw** g, line, b, h; Linie vom Stift aus, der Stift wandert mit
+* **draw** g, rectangle, b, h; und **draw** g, ellipse, b, h; Umriss
+* **fill** g, rectangle, b, h; und **fill** g, ellipse, b, h; Fläche
+**Farben** in Anführungszeichen: black, blue, green, cyan, red, violet, brown, light_gray, dark_gray, light_blue, light_green, light_cyan, light_red, light_violet, yellow, white oder 0 bis 15.
+**Klang**
+* **play** error; spielt einen Systemklang: error, warning, notify, no_input, key_click oder alarm. WAV-Dateien gehen nicht.
+
+# Dateien | Dateien
+Lege zuerst ein Objekt an: file f; end;
+* **open** f, "TEXT.TXT"; öffnen, **close** f; schließen
+* **get** f, zeile; eine Zeile lesen
+* **get** f, puffer, n; genau n Zeichen lesen
+* **put** f, wert; schreiben
+* **seek_start, seek_here, seek_end** f, n; Stelle in der Datei wählen
+* **copy** a, b; **rename** a, b; **delete** a; **setdir** pfad;
+**bytesread** sagt, wie viel gelesen wurde. In **error_code** steht das Ergebnis von copy, rename, delete und setdir.
+Textdateien benutzen das DOS-Format. Umlaute setzt IZL beim Lesen und Schreiben um. Serielle Schnittstellen gehen noch nicht.
+
+# Rechnen | Rechnen und vergleichen
+* **+ - * /** Grundrechenarten, **^** Potenz
+* **x%** Prozent, **a % b** Rest beim Teilen
+* **&** hängt Texte aneinander. Zahlen werden dabei zu Text.
+* **= <> < > <= >=** vergleichen und liefern 1 oder 0. Bei Texten ist Groß und Klein egal.
+* **eval**("2 + 3") rechnet einen Text aus.
+Siehe auch: [Funktionen](Funktionen)
+
+# Funktionen | Funktionen
+**Mathematik:** abs, exp, fact, int, ln, log, mod, product, round, sqrt, sum, trunc
+**Winkel:** sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh, degrees, radians, pi
+**Statistik:** avg, max, min, std, stdp, random, randomn(n)
+**Logik:** and, or, true, false, choose, iserr, err
+**Text:** char, clean, code, exact, find, left, length, lower, mid, proper, repeat, replace, right, string, trim, upper, value, format
+**Datum und Zeit:** date, datevalue, day, month, year, weekday, time, timevalue, hour, minute, second, now, today
+**Finanzen:** cterm, ddb, fv, irr, npv, pmt, pv, rate, sln, syd, term
+**Gut zu wissen**
+* find, mid und replace zählen ab 0.
+* randomn(6) liefert 0 bis 5.
+* weekday liefert 1 für Sonntag.
+* Ganze Felder sind erlaubt: sum(liste).
+
+# Zahlen | Zahlen mit Komma
+**Im Programmtext** steht immer ein Punkt: 3.5. Mehrere Werte trennt ein Komma: left(s, 3).
+**Auf dem Bildschirm** erscheint ein Komma: 3,5.
+**Beim Eintippen** versteht IZL 3,5 und 1.234,5 und auch 3.5.
+**format**(1234.5, 2) ergibt 1.234,50.
+In **eval** gilt die deutsche Schreibweise: "1,5 + sum(1; 2)".
+Mit **numbers neutral;** am Anfang des Programms zeigt IZL Zahlen mit Punkt, wie IZL 2.0. Das hilft bei alten Programmen.
+
+# Meldungen | Meldungen und Fehler
+* Findet IZL einen Fehler, erscheint eine Meldung mit dem Grund.
+* **Datei, Meldungen** zeigt alle Meldungen noch einmal. **Leeren** löscht die Liste.
+* **Anweisungen verfolgen (Trace)** schreibt jede ausgeführte Anweisung in die Meldungen. So siehst du, was ein Programm gerade tut.
+* Eine Programmdatei darf höchstens 60000 Byte groß sein.
+
+# Tasten | Menü und Tasten
+* **Strg+N:** neues Programm
+* **Strg+O:** Programm öffnen
+* **Strg+R:** neu starten
+* **Esc:** Fenster schließen
+* **F1:** diese Hilfe
+Die Menüpunkte eines Programms stehen im Menü **Programm**.
+**Einträge in der GEOS.INI**, wenn du sie brauchst:
+[IZL]
+IZL_DIR = C:\ENSEMBLE\DOCUMENT\IZL
+autostart = C:\ENSEMBLE\DOCUMENT\IZL\MWST.IZL
+IZL_DIR ist der Ordner, in dem die Dateiauswahl beginnt. autostart lädt ein Programm gleich beim Start.

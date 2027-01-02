@@ -1,5 +1,10 @@
 # IZL 3 für FreeGEOS – neue deutsche und englische Fassung
 
+> **Version 3.7.3** (2. Januar 2027): IZL hat jetzt eine eigene Hilfe, deutsch
+> und englisch. Das Fragezeichen in der Titelleiste und F1 öffnen sie, in den
+> Fenstern *Programm öffnen*, *Neues Programm* und *Meldungen* gleich auf der
+> passenden Seite. Sonst unverändert.
+
 > **Version 3.7.2** (28. Dezember 2026): Info-Fenster um die Zeile „Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)“ ergänzt; sonst unverändert.
 
 [English](README.en.md) · [Analyse des Originals](docs/ANALYSE.md) ·
@@ -23,7 +28,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.7.1)
+## IZL für FreeGEOS (Version 3.7.3)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -36,7 +41,20 @@ stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
    [`freegeos/fertig/izlen.geo`](freegeos/fertig/izlen.geo) (englisch) in den
    Ordner `WORLD` der FreeGEOS-Installation kopieren.
 2. IZL-Programme (`*.IZL`, Textdateien) z. B. nach `DOCUMENT\IZL-APPS` legen.
-3. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
+3. Die Hilfe [`IZLHILFE.000`](freegeos/fertig/IZLHILFE.000) (deutsch) und/oder
+   [`IZLHELP.000`](freegeos/fertig/IZLHELP.000) (englisch) nach `USERDATA\HELP`
+   kopieren.
+4. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
+
+![Hilfe](bilder/hilfe.png)
+
+Die Hilfetexte stehen in `hilfe/izl-de.txt` und `hilfe/izl-en.txt`. Daraus baut
+`tools/hilfe.py` die Hilfedateien:
+
+```
+python3 tools/hilfe.py hilfe/izl-de.txt "IZL Hilfe" freegeos/fertig/IZLHILFE.000
+python3 tools/hilfe.py hilfe/izl-en.txt "IZL Help" freegeos/fertig/IZLHELP.000
+```
 
 ### Ein neues Programm schreiben
 
@@ -199,6 +217,7 @@ testen; alle 17 Beispielprogramme aus den Originalpaketen laden fehlerfrei.
 |---|---|
 | `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum), `izl_izt.c` (.IZT-Token-Dateien) |
 | `freegeos/` | FreeGEOS-Anwendung (`izlapp.goc` Implementierung, `izlapp.goh` Schnittstelle, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
+| `hilfe/` | Quelltexte der Hilfe, deutsch und englisch |
 | `host/` | `izlhost` für die Kommandozeile |
 | `tests/` | Testprogramme, Skripte und erwartete Ausgaben |
 | `beispiele/` | eigene Beispielprogramme |
