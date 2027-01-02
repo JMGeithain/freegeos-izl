@@ -1,0 +1,43 @@
+# CSVLOG.IZL - Regressionstest zu Bernds Fund (1.1.2027):
+# Ein Programm wie Dirks CSV-Ausgabe oeffnet die Datei einmal
+# in startup und haengt bei jedem Klick eine Zeile an
+# (seek_end, lange Verkettung aus 13 Teilen, put, put CR).
+# Die Verkettung wertet rekursiv aus; mit grossen Puffern auf
+# dem Stapel sprengte sie den 16-KB-GEOS-Stapel, und danach
+# wurde nichts mehr geschrieben. run_tests.sh prueft, dass
+# nach 50 Klicks genau 50 Zeilen in logbuch.csv stehen.
+variables;
+  CR[2] = $13,10;
+  txt1 = "01.01.2027";
+  txt2 = "23:59";
+  txt3 = "DLF";
+  txt4 = "153";
+  txt5 = "S9";
+  txt6 = "AM";
+  txt7 = "Test";
+  ausgabe = "";
+  n = 0;
+end;
+
+frame haupt;
+  vertical;
+  box;
+end;
+button speichern, haupt;
+  display "Daten speichern";
+end;
+file thefile;
+end;
+
+function startup;
+  delete "logbuch.csv";
+  open thefile, "logbuch.csv";
+end;
+
+function speichern;
+  seek_end thefile, 0;
+  ausgabe = txt1 & "," & txt2 & "," & txt3 & "," & txt4 & "," & txt5 & "," & txt6 & "," & txt7;
+  put thefile, ausgabe;
+  put thefile, CR;
+  n = n + 1;
+end;

@@ -180,8 +180,12 @@ static int parse_number(IzlInterp *ip)
  * Fehlt das Schlusszeichen, ist das ein Ladefehler. */
 static int parse_string(IzlInterp *ip)
 {
-    char buf[IZL_MAX_STR];
+    /* Puffer auf dem Heap: Der Parser steigt bei Klammern
+     * rekursiv ab, und 1025 Byte auf dem 16-KB-GEOS-Stapel
+     * summieren sich mit den uebrigen Rahmen (siehe OP_CAT). */
+    char *buf = (char *)izl_alloc(IZL_MAX_STR);
     int n = 0, node;
+    if (!buf) return -1;
     ip->p++;  /* " */
     while (*ip->p && *ip->p != '"') {
         char c = *ip->p++;
@@ -197,12 +201,14 @@ static int parse_string(IzlInterp *ip)
     }
     if (*ip->p != '"') {
         izl_err(ip, ip->loc.german ? "Schlie\247endes Anf\237hrungszeichen fehlt" : "Bad string constant", 0, 0);
+        izl_mfree(buf);
         return -1;
     }
     ip->p++;
     buf[n] = 0;
     node = new_node(ip, N_STR);
     if (node >= 0) ip->nodes[node].str = izl_strdup(buf);
+    izl_mfree(buf);
     return node;
 }
 
@@ -443,16 +449,26 @@ int izl_parse_expr(IzlInterp *ip) { return parse_binary(ip, 0); }
 static int cmp_values(IzlInterp *ip, const IzlValue *a, const IzlValue *b)
 {
     double x, y;
-    char sa[IZL_MAX_STR], sb[IZL_MAX_STR];
+    /* Textpuffer auf dem Heap statt auf dem Stapel (siehe
+     * OP_CAT): Vergleiche stehen in Ausdruecken, die rekursiv
+     * ausgewertet werden, und 2 x 1025 Byte je Stufe sind auf
+     * dem 16-KB-GEOS-Stapel zu viel. */
+    char *sa, *sb;
+    int result;
     if (a->type == IZL_T_NUM && b->type == IZL_T_NUM) {
         x = a->num; y = b->num;
         return x < y ? -1 : (x > y ? 1 : 0);
     }
     if ((a->type == IZL_T_NUM || b->type == IZL_T_NUM) && izl_tonum(ip, a, &x) && izl_tonum(ip, b, &y))
         return x < y ? -1 : (x > y ? 1 : 0);
-    izl_tostr(ip, a, sa, sizeof sa);
-    izl_tostr(ip, b, sb, sizeof sb);
-    return izl_stricmp(sa, sb);
+    sa = (char *)izl_alloc(IZL_MAX_STR);
+    sb = (char *)izl_alloc(IZL_MAX_STR);
+    if (!sa || !sb) { izl_mfree(sa); izl_mfree(sb); return 0; }
+    izl_tostr(ip, a, sa, IZL_MAX_STR);
+    izl_tostr(ip, b, sb, IZL_MAX_STR);
+    result = izl_stricmp(sa, sb);
+    izl_mfree(sa); izl_mfree(sb);
+    return result;
 }
 
 /* Eine Feldzelle als Wert herausgeben. Bytefelder ($-Felder)
@@ -571,13 +587,30 @@ int izl_eval(IzlInterp *ip, int ni, IzlValue *out)
         if (a.type == IZL_T_ERR || b.type == IZL_T_ERR) {
             izl_verr(out, a.type == IZL_T_ERR ? a.err : b.err);
         } else if (n->op == OP_CAT) {
-            char sa[IZL_MAX_STR], sb[IZL_MAX_STR];
+            /* Die beiden Textpuffer liegen auf dem Heap, nicht auf
+             * dem Stapel: Eine Verkettung wie a & "," & b & "," & c
+             * wertet rekursiv aus, jede Stufe haelt ihre Puffer,
+             * bis die innere fertig ist. Mit IZL_MAX_STR = 1025
+             * (3.7, 1024-Zeichen-Textfelder) waren das 2050 Byte
+             * je Stufe; Dirks CSV-Programm mit 13 Teilen brauchte
+             * ueber 24 KB und sprengte den 16-KB-GEOS-Stapel -
+             * danach wurde nichts mehr in die Datei geschrieben
+             * (Bernds Fund, 1.1.2027). */
+            char *sa = (char *)izl_alloc(IZL_MAX_STR);
+            char *sb = (char *)izl_alloc(IZL_MAX_STR);
             int la;
-            izl_tostr(ip, &a, sa, sizeof sa);
-            izl_tostr(ip, &b, sb, sizeof sb);
+            if (!sa || !sb) {
+                izl_mfree(sa); izl_mfree(sb);
+                izl_verr(out, IZL_E_GEN);
+                izl_value_free(&a); izl_value_free(&b);
+                return 0;
+            }
+            izl_tostr(ip, &a, sa, IZL_MAX_STR);
+            izl_tostr(ip, &b, sb, IZL_MAX_STR);
             la = (int)strlen(sa);
-            izl_strlcpy(sa + la, sb, (int)sizeof sa - la);
+            izl_strlcpy(sa + la, sb, IZL_MAX_STR - la);
             izl_vstr(out, sa);
+            izl_mfree(sa); izl_mfree(sb);
         } else if (n->op >= OP_EQ) {
             int c = cmp_values(ip, &a, &b), t = 0;
             switch (n->op) {

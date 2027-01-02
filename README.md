@@ -1,12 +1,5 @@
 # IZL 3 für FreeGEOS – neue deutsche und englische Fassung
 
-> **Version 3.7.3** (2. Januar 2027): IZL hat jetzt eine eigene Hilfe, deutsch
-> und englisch. Das Fragezeichen in der Titelleiste und F1 öffnen sie, in den
-> Fenstern *Programm öffnen*, *Neues Programm* und *Meldungen* gleich auf der
-> passenden Seite. Sonst unverändert.
-
-> **Version 3.7.2** (28. Dezember 2026): Info-Fenster um die Zeile „Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)“ ergänzt; sonst unverändert.
-
 [English](README.en.md) · [Analyse des Originals](docs/ANALYSE.md) ·
 [Sprachreferenz](docs/SPRACHREFERENZ.md) · [Fahrplan](docs/FAHRPLAN.md)
 
@@ -28,7 +21,7 @@ IZL 2.0, aber ohne dessen Schwächen:
 Die Ursache des Zahlenproblems und alles Weitere zum Aufbau des Originals
 stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
 
-## IZL für FreeGEOS (Version 3.7.3)
+## IZL für FreeGEOS (Version 3.7.4)
 
 ![Mehrwertsteuer-Rechner, deutsch](bilder/01-mwst-deutsch.png)
 ![dasselbe in der englischen Fassung](bilder/02-mwst-englisch.png)
@@ -41,20 +34,7 @@ stehen in [docs/ANALYSE.md](docs/ANALYSE.md).
    [`freegeos/fertig/izlen.geo`](freegeos/fertig/izlen.geo) (englisch) in den
    Ordner `WORLD` der FreeGEOS-Installation kopieren.
 2. IZL-Programme (`*.IZL`, Textdateien) z. B. nach `DOCUMENT\IZL-APPS` legen.
-3. Die Hilfe [`IZLHILFE.000`](freegeos/fertig/IZLHILFE.000) (deutsch) und/oder
-   [`IZLHELP.000`](freegeos/fertig/IZLHELP.000) (englisch) nach `USERDATA\HELP`
-   kopieren.
-4. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
-
-![Hilfe](bilder/hilfe.png)
-
-Die Hilfetexte stehen in `hilfe/izl-de.txt` und `hilfe/izl-en.txt`. Daraus baut
-`tools/hilfe.py` die Hilfedateien:
-
-```
-python3 tools/hilfe.py hilfe/izl-de.txt "IZL Hilfe" freegeos/fertig/IZLHILFE.000
-python3 tools/hilfe.py hilfe/izl-en.txt "IZL Help" freegeos/fertig/IZLHELP.000
-```
+3. **IZL** im GeoManager starten, *Datei > Programm öffnen…* (Strg+O).
 
 ### Ein neues Programm schreiben
 
@@ -98,7 +78,17 @@ Geprüft in FreeGEOS (CI-Stand Dez. 2026, deutsch, DOSBox): Mehrwertsteuer-Rechn
 Poker-Automat (mit Zeitgebern), Zeigerinstrument (Grafik) aus dem
 IZL-Magazin, deutsche und englische Fassung.
 
-**Neu in 3.7.1:** Startfenster oben links mit Abstand, Dateiauswahl startet in DOCUMENT\IZL (falls vorhanden, sonst DOCUMENT), Fenstergröße bleibt nach show/hide stabil (DEMO.IZL), Info-Zeile zur KI-Hilfe. **Neu in 3.7:** Bernds ausgiebiger Test und seine beiden echten
+**Neu in 3.7.4 (Hilfe deutsch und englisch, F1 und ?; dazu CSV-Korrektur aus 3.7.3):** Bernds CSV-Fund (vielen Dank an Bernd und an
+Dirk Haase für das Originalprogramm): Programme, die eine Datei
+einmal öffnen und zeilenweise anhängen (seek_end, lange
+Verkettung mit `&`, put), schrieben nach einigen Versuchen
+nichts mehr in die Datei. Ursache: Die Verkettung wertet
+rekursiv aus und hielt je Stufe zwei 1025-Byte-Puffer auf dem
+Stapel – seit den 1024-Zeichen-Textfeldern (3.7) sprengte eine
+13-teilige Verkettung den 16-KB-GEOS-Stapel. Alle großen
+Textpuffer liegen jetzt auf dem Heap. Dazu schreibt `put` die
+Daten gleich auf die Platte fest (FileCommit) und setzt
+`error_code`, wenn nicht alles ankam. **Neu in 3.7.1:** Startfenster oben links mit Abstand, Dateiauswahl startet in DOCUMENT\IZL (falls vorhanden, sonst DOCUMENT), Fenstergröße bleibt nach show/hide stabil (DEMO.IZL), Info-Zeile zur KI-Hilfe. **Neu in 3.7:** Bernds ausgiebiger Test und seine beiden echten
 `.IZT`-Dateien (vielen Dank!) – ORRERY.IZT und MOVE.IZT laufen
 jetzt: Das Original speichert bei `append text, bytefeld;` nur die
 Symbolnummer statt eines Ausdrucks (ORRERY) und schreibt in den
@@ -217,7 +207,6 @@ testen; alle 17 Beispielprogramme aus den Originalpaketen laden fehlerfrei.
 |---|---|
 | `core/` | Interpreterkern: `izl_run.c` (Laden, Ausführen), `izl_expr.c` (Ausdrücke), `izl_func.c` (Funktionen), `izl_util.c` (Zahlen, Datum), `izl_izt.c` (.IZT-Token-Dateien) |
 | `freegeos/` | FreeGEOS-Anwendung (`izlapp.goc` Implementierung, `izlapp.goh` Schnittstelle, `IZL/`, `IZLEN/`), `build.sh`, fertige `.geo` in `fertig/` |
-| `hilfe/` | Quelltexte der Hilfe, deutsch und englisch |
 | `host/` | `izlhost` für die Kommandozeile |
 | `tests/` | Testprogramme, Skripte und erwartete Ausgaben |
 | `beispiele/` | eigene Beispielprogramme |

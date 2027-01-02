@@ -1,11 +1,5 @@
 # IZL 3 for FreeGEOS – new German and English edition
 
-> **Version 3.7.3** (2 January 2027): IZL now has its own help in German and
-> English. Copy `freegeos/fertig/IZLHELP.000` (English) and/or `IZLHILFE.000`
-> (German) to `USERDATA\HELP`; the question mark in the title bar and F1 open it.
-
-> **Version 3.7.2** (28 December 2026): About box now reads “Programmed with the help of AI (Muse, ChatGPT and Claude)”; otherwise unchanged.
-
 [Deutsch](README.md) · Analysis (German): [docs/ANALYSE.md](docs/ANALYSE.md)
 
 IZL is a small, easy-to-learn scripting language that runs directly under
@@ -45,11 +39,20 @@ File names must fit the DOS 8.3 scheme (eight characters plus `.IZL`). Build ins
 
 ## Status
 
-Version 3.7.3 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
+Version 3.7.4 runs on FreeGEOS (tested in DOSBox with the Dec 2026 CI build).
 It needs FreeGEOS from July 2025 or later (with `watcomc.geo`); it also runs
 with the older `watcomc.geo` from before May 2026, because IZL does its
 rounding, square roots, logarithms etc. through the GEOS math library.
-New in 3.7.1: main window starts at the upper left with a margin, the file selector starts in DOCUMENT\IZL if present (otherwise DOCUMENT), window size stays stable across show/hide (DEMO.IZL), AI credit line in About. New in 3.7: Bernd's extensive test and his two genuine `.IZT`
+New in 3.7.4 (German and English help, F1 and ?; plus the CSV fix from 3.7.3): Bernd's CSV find (thanks to Bernd and to Dirk
+Haase for the original program): programs that open a file once
+and append line by line (seek_end, a long `&` concatenation,
+put) stopped writing to the file after a few attempts. Cause:
+concatenation evaluates recursively and kept two 1025-byte
+buffers per level on the stack - since the 1024-character text
+fields (3.7), a 13-part concatenation overflowed the 16 KB
+GEOS stack. All large text buffers now live on the heap. Also,
+`put` commits data to disk at once (FileCommit) and sets
+`error_code` when not everything was written. New in 3.7.1: main window starts at the upper left with a margin, the file selector starts in DOCUMENT\IZL if present (otherwise DOCUMENT), window size stays stable across show/hide (DEMO.IZL), AI credit line in About. New in 3.7: Bernd's extensive test and his two genuine `.IZT`
 files (thank you!) – ORRERY.IZT and MOVE.IZT now run: the original
 stores only the symbol number instead of an expression for
 `append text, bytearray;` (ORRERY) and sometimes writes fewer

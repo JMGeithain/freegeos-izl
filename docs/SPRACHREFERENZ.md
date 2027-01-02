@@ -98,7 +98,7 @@ Index, `invoker` den Namen, und `invoker` darf als Objekt benutzt werden
 | `seek_start f, n;` `seek_here f, n;` `seek_end f, n;` | Position |
 | `copy a, b;` `rename a, b;` `delete a;` `setdir pfad;` | Dateiverwaltung, Ergebnis in `error_code` |
 
-Farben (Namen in Anführungszeichen, `set g, pen_color, "red";`): `black blue green cyan red violet brown light_gray dark_gray
+Farben: `black blue green cyan red violet brown light_gray dark_gray
 light_blue light_green light_cyan light_red light_violet yellow white`
 (auch `grey`) oder 0–15.
 

@@ -58,11 +58,10 @@
 /* Schnittstelle: Klassen und Nachrichten (nur Deklarationen) */
 @include "izlapp.goh"
 
-/* Hilfe (seit 3.7.3): Langname der Hilfedatei in USERDATA\HELP, hoechstens
- * 32 Zeichen. Sie steht einmal an der Anwendung; Fenster und Dialoge nennen
- * mit ATTR_GEN_HELP_CONTEXT nur noch ihr Thema. Fragezeichen und F1 macht
- * daraus die Oberflaeche selbst: Sie sucht vom Objekt mit dem Fokus nach
- * oben, bis sie ein Thema findet. Quellen: hilfe/izl-de.txt, izl-en.txt */
+/* Hilfe: Langname der Hilfedatei in USERDATA\HELP. Sie steht einmal an
+ * der Anwendung; Fenster und Dialoge nennen mit ATTR_GEN_HELP_CONTEXT
+ * nur ihr Thema. F1 und ? macht die Oberflaeche selbst. Quellen:
+ * hilfe/izl-de.txt und hilfe/izl-en.txt, erzeugt mit tools/hilfe.py. */
 @ifdef IZL_EN
 #define HELP_FILE "IZL Help"
 @else
@@ -135,7 +134,7 @@
     HINT_SIZE_WINDOW_AS_DESIRED;
     HINT_POSITION_WINDOW_AT_RATIO_OF_PARENT = {
         SWSS_RATIO | PCT_5, SWSS_RATIO | PCT_5 };
-    ATTR_GEN_HELP_CONTEXT = "TOC";          /* Inhaltsverzeichnis */
+    ATTR_GEN_HELP_CONTEXT = "TOC";
 }
 
 @object GenInteractionClass IzlFileMenu = {
@@ -484,12 +483,12 @@
 }
 @ifdef IZL_EN
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - the easy script language"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.3 (English)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.4 (English)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Based on IZL 2.0 by Feras Information Technologies, 1995"; }
 @object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmed with the help of AI (Muse, ChatGPT and Claude)"; }
 @else
 @object GenGlyphClass IzlAboutLine1 = { GI_visMoniker = "IZL - die einfache Skriptsprache"; }
-@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.3 (deutsch)"; }
+@object GenGlyphClass IzlAboutLine2 = { GI_visMoniker = "Version 3.7.4 (deutsch)"; }
 @object GenGlyphClass IzlAboutLine6 = { GI_visMoniker = "Nach IZL 2.0 von Feras Information Technologies, 1995"; }
 @object GenGlyphClass IzlAboutLine7 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 @endif
@@ -711,16 +710,11 @@ static char        progFile[FILE_LONGNAME_BUFFER_SIZE];
  * damit das Protokoll den aktuellen Ordner des Programms nicht
  * verstellt. */
 #ifdef IZL_DEBUG
-void IzlDebugPrint(const char *text)
-{
-    FileHandle fileHandle;
-    FilePushDir();
-    FileSetStandardPath(SP_DOCUMENT);
-    fileHandle = FileOpen("IZLDBG.TXT", FILE_ACCESS_RW | FILE_DENY_NONE);
-    if (!fileHandle) fileHandle = FileCreate("IZLDBG.TXT", FILE_CREATE_NO_TRUNCATE | FCF_NATIVE | FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
-    if (fileHandle) { FilePos(fileHandle, 0, FILE_POS_END); FileWrite(fileHandle, (void *)text, strlen(text), FALSE); FileWrite(fileHandle, "\r\n", 2, FALSE); FileClose(fileHandle, FALSE); }
-    FilePopDir();
-}
+/* Die Funktion selbst steht weiter unten in der festen Ressource
+ * IzlBackCode (wie die Backend-Funktionen): Der Kern ruft sie als
+ * IzlDbg direkt auf, und Aufrufe in beweglichen Code koennen
+ * abstuerzen (KR-07 in der Testfassung, 1.1.2027). */
+void IzlDebugPrint(const char *text);
 #define DebugPrint(t) IzlDebugPrint(t)
 #else
 #define DebugPrint(t)
@@ -806,6 +800,22 @@ static void FileSelApply(optr fileSelector, const char *pathSpec)
    Backend-Funktionen in der festen Ressource IzlBackCode. */
 #pragma code_seg("IzlBackCode")
 
+#ifdef IZL_DEBUG
+/* Protokoll der Testfassung (siehe oben); IzlDbg ist der Name,
+ * unter dem der Kern die Funktion kennt (core/izl_int.h, IZLDBG). */
+void IzlDebugPrint(const char *text)
+{
+    FileHandle fileHandle;
+    FilePushDir();
+    FileSetStandardPath(SP_DOCUMENT);
+    fileHandle = FileOpen("IZLDBG.TXT", FILE_ACCESS_RW | FILE_DENY_NONE);
+    if (!fileHandle) fileHandle = FileCreate("IZLDBG.TXT", FILE_CREATE_NO_TRUNCATE | FCF_NATIVE | FILE_ACCESS_RW | FILE_DENY_NONE, FILE_ATTR_NORMAL);
+    if (fileHandle) { FilePos(fileHandle, 0, FILE_POS_END); FileWrite(fileHandle, (void *)text, strlen(text), FALSE); FileWrite(fileHandle, "\r\n", 2, FALSE); FileClose(fileHandle, FALSE); }
+    FilePopDir();
+}
+void IzlDbg(const char *text) { IzlDebugPrint(text); }
+#endif
+
 /***********************************************************************
  *              Backend fuer den Kern
  ***********************************************************************/
@@ -852,11 +862,14 @@ static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
 {
     IzlObject *izlObject = izl_obj(interpreter, objectIndex);
     optr parentObject, templateObject, uiObject;
-    char displayText[IZL_MAX_STR];
+    /* Anzeige-Puffer auf dem Heap statt auf dem Stapel: 1025 Byte
+     * je Aufruf sind auf dem 16-KB-GEOS-Stapel zu viel, wenn der
+     * Kern tief in Ausdruecken steckt (siehe OP_CAT im Kern). */
+    char *displayText = (char *)malloc(IZL_MAX_STR);
     CompSizeHintArgs sizeHint;
     (void)userData;
 
-    if (izlObject->type == IZL_O_FILE) return;
+    if (izlObject->type == IZL_O_FILE || !displayText) { free(displayText); return; }
     if (izlObject->type == IZL_O_MENUITEM) parentObject = loadedMenu;
     else if (izlObject->parent >= 0 && uiObjects[izlObject->parent].uiObject &&
              izl_obj(interpreter, izlObject->parent)->type == IZL_O_FRAME) parentObject = uiObjects[izlObject->parent].uiObject;
@@ -873,7 +886,7 @@ static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
     }
     uiObject = @call templateObject::MSG_GEN_COPY_TREE(progBlock, OptrToChunk(parentObject), CCO_LAST);
     uiObjects[objectIndex].uiObject = uiObject;
-    izl_obj_text(interpreter, objectIndex, displayText, sizeof displayText);
+    izl_obj_text(interpreter, objectIndex, displayText, IZL_MAX_STR);
 
     /* Anordnung (nur Rahmen) */
     if (izlObject->type == IZL_O_FRAME) {
@@ -988,6 +1001,7 @@ static void BeCreate(void *userData, IzlInterp *interpreter, int objectIndex)
         }
     }
     if (izlObject->visible) @call uiObject::MSG_GEN_SET_USABLE(VUM_DELAYED_VIA_UI_QUEUE);
+    free(displayText);
 }
 
 /* BeUpdate uebertraegt den aktuellen Inhalt eines Objekts in
@@ -997,10 +1011,11 @@ static void BeUpdate(void *userData, IzlInterp *interpreter, int objectIndex)
 {
     IzlObject *izlObject = izl_obj(interpreter, objectIndex);
     optr uiObject = uiObjects[objectIndex].uiObject;
-    char displayText[IZL_MAX_STR];
+    /* Anzeige-Puffer auf dem Heap (siehe BeCreate). */
+    char *displayText = (char *)malloc(IZL_MAX_STR);
     (void)userData;
-    if (!uiObject) return;
-    izl_obj_text(interpreter, objectIndex, displayText, sizeof displayText);
+    if (!uiObject || !displayText) { free(displayText); return; }
+    izl_obj_text(interpreter, objectIndex, displayText, IZL_MAX_STR);
     DebugPrint("update"); DebugPrint(displayText);
     switch (izlObject->type) {
     case IZL_O_BUTTON: case IZL_O_MENUITEM: case IZL_O_LABEL: case IZL_O_FRAME:
@@ -1017,6 +1032,7 @@ static void BeUpdate(void *userData, IzlInterp *interpreter, int objectIndex)
         FileSelApply(uiObject, displayText);
         break;
     }
+    free(displayText);
 }
 
 /* BeVisible ist show/hide des Programms: usable oder nicht,
@@ -1280,8 +1296,16 @@ static long BeFRead(void *userData, void *fileHandle, void *buffer, long byteCou
 
 static long BeFWrite(void *userData, void *fileHandle, const void *buffer, long byteCount)
 {
+    long written;
     (void)userData;
-    return (long)FileWrite((FileHandle)(dword)fileHandle, (void *)buffer, (word)byteCount, FALSE);
+    written = (long)FileWrite((FileHandle)(dword)fileHandle, (void *)buffer, (word)byteCount, FALSE);
+    /* Geschriebenes gleich auf die Platte festschreiben
+     * (FileCommit): Programme wie Dirks CSV-Ausgabe halten die
+     * Datei offen und haengen zeilenweise an; ohne Commit sieht
+     * man die neuen Zeilen von aussen erst beim Schliessen -
+     * oder gar nicht, wenn das Programm vorher endet. */
+    if (written > 0) FileCommit((FileHandle)(dword)fileHandle, FALSE);
+    return written;
 }
 
 static int BeFSeek(void *userData, void *fileHandle, long offset, int whence)

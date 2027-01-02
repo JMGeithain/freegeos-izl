@@ -1338,9 +1338,14 @@ static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
         return 1;
     }
     if (s && s->vtype == IZL_T_STR) {
-        char buf[IZL_MAX_STR];
+        /* Puffer auf dem Heap statt auf dem Stapel: exec() laeuft
+         * bei jedem call eine Ebene tiefer, und 1025 Byte je
+         * Ebene sprengen den 16-KB-GEOS-Stapel (siehe OP_CAT in
+         * izl_expr.c, Bernds CSV-Fund). */
+        char *buf = (char *)izl_alloc(IZL_MAX_STR);
         long k = 0;
         IzlValue v;
+        if (!buf) return 0;
         memset(&v, 0, sizeof v);
         if (cnt >= 0) {
             long want = (long)cnt;
@@ -1386,6 +1391,7 @@ static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
         k = text_from_dos(buf, k);
         buf[k] = 0;
         izl_vstr(&v, buf);
+        izl_mfree(buf);
         k = store(ip, st, &v);
         izl_value_free(&v);
         return (int)k;
@@ -1415,6 +1421,17 @@ static int file_get(IzlInterp *ip, IzlObject *o, Stmt *st)
     }
 }
 
+/* Ein Stueck in eine Datei schreiben und error_code setzen:
+ * 0, wenn alles ankam, sonst 1. Programme koennen so selbst
+ * pruefen, ob ihre Zeile wirklich in der Datei steht, statt
+ * still weiterzumachen (Bernds CSV-Fund: keine Meldung, aber
+ * auch keine neuen Zeilen mehr). */
+static void file_write(IzlInterp *ip, IzlObject *o, const void *buf, long want)
+{
+    long written = ip->be.fwrite_(ip->be.user, o->fh, buf, want);
+    ip->errorcode = written == want ? 0 : 1;
+}
+
 /* put in eine Datei, Gegenstueck zu file_get: ganzes
  * Bytefeld roh, Text mit Zeichensatz-Umsetzung und
  * CR+LF-Umbruch (ausfuehrlich unten), Zahl als WWFixed
@@ -1432,7 +1449,7 @@ static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
         long want = cnt >= 0 ? (long)cnt : s->count;
         if (!s->isbyte) { izl_err(ip, DE ? "Nur Bytefelder als Ganzes schreiben" : "PUT byte array to non-file/text object.", 0, 0); return 0; }
         if (want > s->count) want = s->count;
-        ip->be.fwrite_(ip->be.user, o->fh, s->bytes, want);
+        file_write(ip, o, s->bytes, want);
         return 1;
     }
     memset(&v, 0, sizeof v);
@@ -1462,14 +1479,14 @@ static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
         for (i = 0; i < len; i++) {
             if (b[i] == '\r' || b[i] == '\n') {
                 if (i > start)
-                    ip->be.fwrite_(ip->be.user, o->fh, b + start, i - start);
-                ip->be.fwrite_(ip->be.user, o->fh, "\r\n", 2);
+                    file_write(ip, o, b + start, i - start);
+                file_write(ip, o, "\r\n", 2);
                 if (b[i] == '\r' && i + 1 < len && b[i + 1] == '\n') i++;
                 start = i + 1;
             }
         }
         if (len > start)
-            ip->be.fwrite_(ip->be.user, o->fh, b + start, len - start);
+            file_write(ip, o, b + start, len - start);
     } else {
         unsigned char b[4];
         long want = cnt >= 0 ? (long)cnt : 4, iv;
@@ -1487,7 +1504,7 @@ static int file_put(IzlInterp *ip, IzlObject *o, Stmt *st)
             b[0] = (unsigned char)(iv & 255); b[1] = (unsigned char)((iv >> 8) & 255);
             b[2] = (unsigned char)((iv >> 16) & 255); b[3] = 0;
         }
-        ip->be.fwrite_(ip->be.user, o->fh, b, want);
+        file_write(ip, o, b, want);
     }
     izl_value_free(&v);
     return 1;

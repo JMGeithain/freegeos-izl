@@ -226,8 +226,12 @@ static int parse_time(const char *s, double *out)
  * Zeichenkette. Gezaehlt wird ab 0, wie in der Parse-Library. */
 static void substr(IzlValue *out, const char *s, long start, long n)
 {
-    char buf[IZL_MAX_STR];
+    /* Puffer auf dem Heap statt auf dem Stapel (siehe
+     * func_call_inner): LEFT/RIGHT/MID stehen in Ausdruecken,
+     * die rekursiv ausgewertet werden. */
+    char *buf = (char *)izl_alloc(IZL_MAX_STR);
     long len = (long)strlen(s), i;
+    if (!buf) { izl_verr(out, IZL_E_GEN); return; }
     if (start < 0) start = 0;
     if (start > len) start = len;
     if (n < 0) n = 0;
@@ -236,6 +240,7 @@ static void substr(IzlValue *out, const char *s, long start, long n)
     for (i = 0; i < n; i++) buf[i] = s[start + i];
     buf[n] = 0;
     izl_vstr(out, buf);
+    izl_mfree(buf);
 }
 
 /* Eine eingebaute Funktion ausfuehren. Ablauf:
@@ -251,10 +256,15 @@ static void substr(IzlValue *out, const char *s, long start, long n)
  * NUM holt Argument k als Zahl (Typfehler bricht ab), STR als
  * Text, RET gibt eine Zahl zurueck und faengt NaN und
  * Ueberlauf als Fehlerwert ab. */
-int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
+/* Die drei Textpuffer s0/s1/buf kommen von der Huelle unten
+ * (Heap), nicht vom Stapel: Verschachtelte Aufrufe wie
+ * UPPER(LEFT(...)) oder EVAL halten sonst je Ebene 3 x 1025
+ * Byte auf dem 16-KB-GEOS-Stapel (siehe OP_CAT in
+ * izl_expr.c, Bernds CSV-Fund). */
+static int func_call_inner(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out,
+                           char *s0, char *s1, char *buf)
 {
     double x[8], acc;
-    char s0[IZL_MAX_STR], s1[IZL_MAX_STR], buf[IZL_MAX_STR];
     int i, nn;
     const FuncDef *fd;
 
@@ -267,7 +277,7 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
 
 /* Zahl aus Argument k nach x[k] (nur k < 8) */
 #define NUM(k) do { if (!izl_tonum(ip, &args[k], &x[k])) { izl_verr(out, IZL_E_TYPE); return 1; } } while (0)
-#define STR(k, b) izl_tostr(ip, &args[k], b, sizeof b)
+#define STR(k, b) izl_tostr(ip, &args[k], b, IZL_MAX_STR)
 #define RET(v) do { double r_ = (v); if (r_ != r_ || r_ > 1e308 || r_ < -1e308) izl_verr(out, IZL_E_NUM); else izl_vnum(out, r_); return 1; } while (0)
 
     switch (fn) {
@@ -588,4 +598,19 @@ int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
 #undef NUM
 #undef STR
 #undef RET
+}
+
+/* Huelle um func_call_inner: Holt die drei Textpuffer als einen
+ * Heap-Block und gibt ihn bei jedem Rueckweg wieder frei, damit
+ * die vielen return-Stellen innen nichts davon wissen muessen. */
+int izl_func_call(IzlInterp *ip, int fn, IzlValue *args, int n, IzlValue *out)
+{
+    char *buffers = (char *)izl_alloc(3 * IZL_MAX_STR);
+    int result;
+    if (!buffers) { izl_verr(out, IZL_E_GEN); return 0; }
+    result = func_call_inner(ip, fn, args, n, out,
+                             buffers, buffers + IZL_MAX_STR,
+                             buffers + 2 * IZL_MAX_STR);
+    izl_mfree(buffers);
+    return result;
 }

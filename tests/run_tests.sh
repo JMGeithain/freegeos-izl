@@ -71,4 +71,21 @@ for lang in de en; do
     fi
     rm -rf "$work"
 done
+# CSV-Logbuch (Bernds Fund, 1.1.2027): Datei einmal oeffnen,
+# 50-mal seek_end + lange Verkettung + put. logbuch.csv muss
+# genau 50 gleiche Zeilen im DOS-Format haben (CR+LF).
+for lang in de en; do
+    n=$((n+1))
+    work=$(mktemp -d)
+    (cd "$work" && "$BIN" -$lang "$OLDPWD/tests/csvlog.izl" "$OLDPWD/tests/csvlog.scr" > /dev/null 2>&1)
+    : > "$work/erwartet.csv"
+    i=0; while [ $i -lt 50 ]; do
+        printf '01.01.2027,23:59,DLF,153,S9,AM,Test\r\n' >> "$work/erwartet.csv"
+        i=$((i+1))
+    done
+    if ! cmp -s "$work/logbuch.csv" "$work/erwartet.csv"; then
+        echo "FEHLER: csvlog logbuch.csv nicht 50 Zeilen ($lang)"; wc -l "$work/logbuch.csv"; fail=$((fail+1))
+    fi
+    rm -rf "$work"
+done
 if [ "$fail" = 0 ]; then echo "Alle $n Tests bestanden."; else echo "$fail von $n Tests fehlgeschlagen."; exit 1; fi

@@ -30,7 +30,7 @@
 @include <stdapp.goh>
 @include <Objects/vTextC.goh>
 
-#define IZL_VERSION "3.7"
+#define IZL_VERSION "3.7.3"
 
 /***********************************************************************
  *              Klassen (nur Deklarationen)

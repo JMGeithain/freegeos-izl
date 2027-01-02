@@ -100,6 +100,17 @@
       Textobjekt `single_line;` mit ENTER-Ausloesung
       (`tests/eingabe.izl`, Host-Tests jetzt 44 Laeufe)
 
+## Erledigt (Version 3.7.3)
+
+- [x] Bernds CSV-Fund: Datei einmal oeffnen und zeilenweise
+      anhaengen (Dirk Haases Programm) schrieb nach einigen
+      Versuchen nichts mehr. Ursache: rekursive Verkettung
+      hielt je Stufe 2 x 1025 Byte auf dem 16-KB-GEOS-Stapel
+      (seit 1024-Zeichen-Textfeldern in 3.7). Alle grossen
+      Textpuffer jetzt auf dem Heap; put schreibt per
+      FileCommit gleich auf die Platte und setzt error_code
+      (`tests/csvlog.izl`, 50 Klicks = 50 Zeilen)
+
 ## Offen für FreeGEOS
 
 - [ ] Dateiauswahl (`filesel`) im Emulator prüfen
